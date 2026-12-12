@@ -1,13 +1,12 @@
 name: Check
 
+# Builds pull requests. (Pushes to main are built by the release workflow.)
 on:
-  push:
-    branches: [main]
   pull_request:
 
 jobs:
   check:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo build --locked

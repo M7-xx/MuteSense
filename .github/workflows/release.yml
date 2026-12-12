@@ -1,10 +1,11 @@
 name: Release
 
-# Push a tag like v1.0.0 and GitHub builds MuteSense.exe and attaches it to a release.
+# Raise `version` in Cargo.toml and push to main: GitHub builds MuteSense.exe and
+# publishes it as release v<version>. Pushes that don't change the version are skipped.
 # Once the SignPath secrets below are set, the exe is code-signed before it's published.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -19,26 +20,39 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # tags, to see which versions are already released
+
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          "tag=v$v" >> $env:GITHUB_OUTPUT
+          if (git tag --list "v$v") { "new=false" >> $env:GITHUB_OUTPUT } else { "new=true" >> $env:GITHUB_OUTPUT }
 
       - name: Build
+        if: steps.ver.outputs.new == 'true'
         run: cargo build --release --locked
 
       - name: Collect exe
+        if: steps.ver.outputs.new == 'true'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/mutesense.exe dist/MuteSense.exe
 
       - name: Upload unsigned exe
+        if: steps.ver.outputs.new == 'true'
         id: unsigned
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: MuteSense-unsigned
           path: dist/MuteSense.exe
 
       - name: Sign with SignPath
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: steps.ver.outputs.new == 'true' && env.SIGNPATH_API_TOKEN != ''
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -50,18 +64,22 @@ jobs:
           output-artifact-directory: signed
 
       - name: Use signed exe
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: steps.ver.outputs.new == 'true' && env.SIGNPATH_API_TOKEN != ''
         shell: pwsh
         run: Copy-Item signed/MuteSense.exe dist/MuteSense.exe -Force
 
       - name: Checksum
+        if: steps.ver.outputs.new == 'true'
         shell: pwsh
         run: (Get-FileHash dist/MuteSense.exe -Algorithm SHA256).Hash | Out-File -Encoding ascii dist/MuteSense.exe.sha256
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: steps.ver.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: MuteSense ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: |
             dist/MuteSense.exe
             dist/MuteSense.exe.sha256

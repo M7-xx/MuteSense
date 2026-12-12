@@ -146,7 +146,7 @@ assets/           icon, manifest, version info
 docs/             Arabic README and images
 ```
 
-**To release a new version**, raise `version` in `Cargo.toml`, commit and push, then push a tag like `v1.0.1`. GitHub Actions builds `MuteSense.exe` and publishes it with its SHA-256 on the Releases page.
+**To release a new version**, raise `version` in `Cargo.toml` and push to `main`. GitHub Actions builds `MuteSense.exe` and publishes it as release `v<version>`, with its SHA-256, on the Releases page.
 
 </details>
 

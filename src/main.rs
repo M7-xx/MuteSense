@@ -101,6 +101,8 @@ pub enum NoticeKind {
     BatteryOut,
     /// The cable was unplugged (`usb`), or Bluetooth was switched off or went out of range
     Disconnected { usb: bool },
+    /// The controller connected over USB (`usb`) or Bluetooth
+    Connected { usb: bool },
 }
 
 pub struct Notice {
@@ -121,6 +123,7 @@ pub fn notify(n: Notice) {
             NoticeKind::Mute(m) => sound::Chime::for_mute(m),
             NoticeKind::BatteryLow(_) | NoticeKind::BatteryOut => sound::Chime::LowBattery,
             NoticeKind::Disconnected { .. } => sound::Chime::Disconnected,
+            NoticeKind::Connected { .. } => sound::Chime::Connected,
         });
     }
     let show = if is_controller_alert { s.controller_alerts } else { s.popup };
@@ -149,6 +152,7 @@ pub fn preview(hwnd: HWND) {
 pub fn quit() {
     tray::hide_panel();
     app::close();
+    controller::light_off_before_quit();
     post(WM_CLOSE, 0);
 }
 

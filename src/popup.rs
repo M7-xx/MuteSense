@@ -63,6 +63,8 @@ pub fn show(n: Notice) {
         NoticeKind::BatteryOut => ("Controller battery ran out".to_string(), "Plug it in to charge".to_string()),
         NoticeKind::Disconnected { usb: true } => ("Controller disconnected".to_string(), "The USB cable was unplugged".to_string()),
         NoticeKind::Disconnected { usb: false } => ("Controller disconnected".to_string(), "Bluetooth: switched off or out of range".to_string()),
+        NoticeKind::Connected { usb: true } => ("Controller connected".to_string(), "With the USB cable".to_string()),
+        NoticeKind::Connected { usb: false } => ("Controller connected".to_string(), "Over Bluetooth".to_string()),
     };
     unsafe {
         let hmon = HMONITOR(n.monitor as *mut _);
@@ -102,6 +104,7 @@ fn paint(hwnd: HWND) {
                 Some(NoticeKind::Mute(Some(false))) => (rgb(0x6CC08E), Some(false)),
                 Some(NoticeKind::BatteryLow(_)) | Some(NoticeKind::BatteryOut) => (rgb(0xE8735E), None),
                 Some(NoticeKind::Disconnected { .. }) => (rgb(0xA8A29A), None),
+                Some(NoticeKind::Connected { .. }) => (rgb(0x6CC08E), None),
                 _ => (rgb(0xE3B55B), None),
             };
             // soft tinted circle with the speaker
@@ -109,6 +112,8 @@ fn paint(hwnd: HWND) {
             c.circle(34.0, cy, 18.0, accent.alpha(0.16));
             if state.is_some() {
                 speaker(c, 36.0, cy, 22.0, rgb(0xF4F2EF), state, accent);
+            } else if matches!(kind, Some(NoticeKind::Connected { .. })) {
+                c.text("\u{2713}", R::new(16.0, cy - 12.0, 36.0, 24.0), 17.0, 700, accent, Align::Center);
             } else {
                 c.text("!", R::new(16.0, cy - 12.0, 36.0, 24.0), 17.0, 700, accent, Align::Center);
             }

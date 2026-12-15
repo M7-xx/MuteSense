@@ -144,3 +144,14 @@ pub fn apply(exe: &str, force: Option<bool>) -> Option<bool> {
         Some(mute)
     }
 }
+
+/// True if any of `games` has a muted audio session.
+pub fn any_muted(games: &[String]) -> bool {
+    let mut muted = false;
+    for_each_session(|exe, s| {
+        if !muted && games.iter().any(|g| g == exe) {
+            muted = unsafe { s.GetMute() }.map(|b| b.as_bool()).unwrap_or(false);
+        }
+    });
+    muted
+}

@@ -25,7 +25,7 @@ static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
     dark_mode: false,
     popup: true,
     sounds: true,
-    volume: 60,
+    volume: 30,
     games: Vec::new(),
 });
 
@@ -94,7 +94,7 @@ pub fn load() -> bool {
             "dark_mode" => s.dark_mode = v == "1",
             "popup" => s.popup = v == "1",
             "sounds" => s.sounds = v == "1",
-            "volume" => s.volume = v.parse().unwrap_or(60).min(100),
+            "volume" => s.volume = v.parse().unwrap_or(30).min(100),
             "game" if !v.is_empty() => s.games.push(v.to_ascii_lowercase()),
             _ => {}
         }

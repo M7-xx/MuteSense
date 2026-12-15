@@ -761,7 +761,7 @@ pub fn draw_app(c: &mut Canvas, ui: &mut Interact, w: f32) -> f32 {
     card(c, pad, y, cw, h, t);
     let mut rows = Rows::new(pad, y, cw, t);
     rows.toggle(c, ui, "Popup", Some("Top-right corner of the game's screen"), st.popup, Act::Popup);
-    rows.toggle(c, ui, "Controller alerts", Some("Battery almost out, ran out, or disconnected"), st.controller_alerts, Act::ControllerAlerts);
+    rows.toggle(c, ui, "Controller alerts", Some("Battery low, connected, or disconnected"), st.controller_alerts, Act::ControllerAlerts);
     // Sound bar: when Sound is on, clicking the bar shows/hides Volume; clicking the switch toggles Sound.
     {
         rows.divider(c);

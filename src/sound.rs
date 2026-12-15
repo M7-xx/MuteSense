@@ -66,6 +66,8 @@ pub enum Chime {
     LowBattery,
     /// one soft low note: controller disconnected
     Disconnected,
+    /// one soft higher note: controller connected
+    Connected,
 }
 
 impl Chime {
@@ -85,6 +87,7 @@ impl Chime {
             Chime::Missing => &[(392.0, 0.0, 0.12), (392.0, 0.13, 0.12)],
             Chime::LowBattery => &[(523.3, 0.0, 0.18), (440.0, 0.15, 0.18), (349.2, 0.30, 0.30)],
             Chime::Disconnected => &[(329.6, 0.0, 0.34)],
+            Chime::Connected => &[(493.9, 0.0, 0.30)],
         }
     }
 }

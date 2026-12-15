@@ -36,9 +36,9 @@
 
 - **Mutes only the game.** You pick which apps count as games. Nothing else is ever touched, and it's never system-wide mute.
 - **Knows which game you mean.** The game in front, or, if you clicked over to your other monitor, the game you were playing last.
-- **You always know.** A quiet popup in the top-right corner of the game's screen says *Muted* or *Sound on*, with a soft chime you can turn down or off. It never steals focus, and clicks pass right through it.
+- **You always know.** The mute button lights up while your game is muted, and a quiet popup in the top-right corner of the game's screen says *Muted* or *Sound on*, with a soft chime you can turn down or off. It never steals focus, and clicks pass right through it.
 - **Battery at a glance.** A small battery in the corner of the window, the tray panel and every popup, red, amber or green, with a bolt while it charges.
-- **Alerts that don't nag.** One popup when the battery is almost out, one if it runs out, and one when the cable is unplugged or Bluetooth drops. Each shows once, and you can switch them all off.
+- **Alerts that don't nag.** A popup when the controller connects or disconnects, one when the battery is almost out, and one if it runs out. Each shows once, and you can switch them all off.
 - **Doesn't get in the way.** A quick tap of the button still does whatever the game or Remote Play does with it. Only a hold counts.
 - **Lives in the tray.** Click the icon for a small panel with the quick switches and your games. The full window is there when you want it.
 - **Light or dark.** Pick the look that matches your setup, from the window or one click in the tray panel.
@@ -76,15 +76,17 @@ From then on MuteSense starts with Windows, quietly in the tray. Switch off **St
 
 - **Hold to mute:** hold the mute button (0.2 to 1.5 seconds, you choose) to mute the game, hold again to unmute.
 - **Mute only while holding:** an option that works like push-to-mute. Let go and the sound comes back.
+- **Mute button light:** the light on the mute button turns on while your game is muted, like on a PS5, and goes off when the sound is back.
 - **Picking the game:** the game in front if it's one of yours, otherwise the one you were last playing, otherwise any of your games that's making sound. Tracked with a Windows focus event, not by checking over and over.
 - **Your games:** every app that's playing sound shows up in the list with its real name (*EA SPORTS FC 27*, not *fc27.exe*). Switch on the ones that count. Windows' own audio processes are left out.
 - **Popup:** a small dark card on the game's screen, with a coral speaker for *Muted*, a green one for *Sound on*, and a note when there's nothing to mute. The controller's battery sits on the right. Fades in, stays a moment, and fades out, about two seconds in all.
 - **Chime:** two soft notes, falling for mute and rising for unmute, made by the app itself (no sound files). Click the *Sound* row to show its volume slider, from 0 to 100%.
 - **Battery:** read from the controller itself, over USB or Bluetooth. Red at 20% and below, amber up to 45%, green above, with a lightning bolt while it charges. Shown in the window, the tray panel and on the popup.
-- **Controller alerts:** one switch for three popups, each with its own quiet sound:
+- **Controller alerts:** one switch for four popups, each with its own quiet sound:
   - *Battery low*, once, when it reaches its 15% step. It won't repeat until it has charged back to 25%.
   - *Battery ran out*, when a Bluetooth controller drops on its last 5%.
-  - *Disconnected*, when the cable is unplugged or Bluetooth is switched off or goes out of range. It waits 3 seconds first, so switching from cable to Bluetooth doesn't count.
+  - *Disconnected*, when the cable is unplugged or Bluetooth is switched off or goes out of range. It waits a second first, so switching from cable to Bluetooth doesn't count.
+  - *Connected*, when the controller connects over USB or Bluetooth. Not when MuteSense starts with it already connected.
 - **Dark mode:** a warm dark look for the window and the tray panel, title bar included. Switch it in the window or with the moon in the panel.
 - **Preview:** shows the popup and plays the chime so you can see and hear them.
 - **Tray panel:** popup and sound switches and your games, with the list scrolling when you have many. Click the icon to open it, double-click for the window.
@@ -131,7 +133,7 @@ The DualSense only reports its battery in 10% steps, so that's as fine as any ap
 
 **I unplugged the cable and got no "Disconnected" alert.**
 
-If the controller is paired over Bluetooth, it switches over by itself when you pull the cable. MuteSense waits 3 seconds before calling it a disconnect, so a switch to Bluetooth doesn't count.
+If the controller is paired over Bluetooth, it switches over by itself when you pull the cable. MuteSense waits a second before calling it a disconnect, so a switch to Bluetooth doesn't count.
 
 **How do I remove it?**
 
@@ -173,10 +175,6 @@ docs/             Arabic README and images
 **To release a new version**, raise `version` in `Cargo.toml`, build once (`cargo build`, which updates `Cargo.lock` to match), and push both to `main`. GitHub Actions runs the tests, builds `MuteSense.exe` and `MuteSense.msix` (the Microsoft Store package), and publishes them as release `v<version>`, with the exe's SHA-256, on the Releases page.
 
 </details>
-
-## Made with AI
-
-MuteSense was built through conversations with AI assistants: mostly [Claude](https://claude.ai) by Anthropic, with the battery and dark mode work started in Gemini by Google. They wrote the code, drew the icon and the interface in code, and set up the GitHub build. A human (the repository owner) came up with the idea, tested every version on Windows with a real controller, and decided what to keep.
 
 ## License
 

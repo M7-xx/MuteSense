@@ -66,7 +66,7 @@
 3. شغّل لعبتك، واضغط **Refresh** تحت **Games**، ثم فعّل لعبتك. PS Remote Play مفعّل مسبقًا.
 4. اضغط مطولًا على زر الكتم داخل اللعبة.
 
-قد يحذّرك ويندوز من ناشر غير معروف لأن الملف غير موقّع بعد: اختر **More info** ثم **Run anyway**. راجع [سياسة توقيع الكود](../CODE_SIGNING_POLICY.md).
+قد يحذّرك ويندوز من ناشر غير معروف لأن الملف غير موقّع: اختر **More info** ثم **Run anyway**.
 بعدها يبدأ MuteSense مع ويندوز بهدوء في شريط المهام. أوقف **Start with Windows** من النافذة إن فضّلت تشغيله بنفسك.
 
 **المتطلبات:** ويندوز 10 أو 11 (64 بت)، ويد DualSense أو DualSense Edge عبر USB أو بلوتوث.
@@ -109,7 +109,7 @@
 
 **لماذا يحذّر ويندوز من ناشر غير معروف؟**
 
-الملف غير موقّع بشهادة توقيع كود بعد، فلا يتعرف عليه SmartScreen. اختر **More info** ثم **Run anyway**. يمكنك مطابقة الملف مع بصمة SHA-256 في صفحة الإصدار (راجع [SECURITY.md](../SECURITY.md)).
+الملف غير موقّع بشهادة توقيع كود، فلا يتعرف عليه SmartScreen. اختر **More info** ثم **Run anyway**. يمكنك مطابقة الملف مع بصمة SHA-256 في صفحة الإصدار (راجع [SECURITY.md](../SECURITY.md)).
 
 **لا يحدث شيء عندما أضغط مطولًا على الزر.**
 
@@ -153,10 +153,6 @@ cargo build --release      :: target\release\mutesense.exe
 تحتاج [Rust](https://rustup.rs) مع أدوات MSVC (Visual Studio Build Tools). تفاصيل بنية المشروع في [README بالإنجليزية](../README.md#build-from-source).
 
 </details>
-
-## سياسة توقيع الكود
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). الأدوار والتفاصيل في [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md).
 
 ## صُنع بالذكاء الاصطناعي
 

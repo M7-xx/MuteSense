@@ -64,7 +64,7 @@
 3. Start your game, press **Refresh** under **Games**, and switch your game on. PS Remote Play is on already.
 4. Hold the mute button in game.
 
-Windows may warn about an unknown publisher, because the exe is not signed yet: choose **More info**, then **Run anyway**. See the [code signing policy](CODE_SIGNING_POLICY.md).
+Windows may warn about an unknown publisher, because the exe isn't signed: choose **More info**, then **Run anyway**.
 From then on MuteSense starts with Windows, quietly in the tray. Switch off **Start with Windows** in the window if you'd rather start it yourself.
 
 **Needs:** Windows 10 or 11, 64-bit, and a DualSense or DualSense Edge over USB or Bluetooth.
@@ -107,7 +107,7 @@ From then on MuteSense starts with Windows, quietly in the tray. Switch off **St
 
 **Why does Windows warn about an unknown publisher?**
 
-The exe isn't signed with a code-signing certificate yet, so SmartScreen doesn't recognise it. Choose **More info**, then **Run anyway**. You can check your download against the SHA-256 on its release page (see [SECURITY.md](SECURITY.md)).
+The exe isn't signed with a code-signing certificate, so SmartScreen doesn't recognise it. Choose **More info**, then **Run anyway**. You can check your download against the SHA-256 on its release page (see [SECURITY.md](SECURITY.md)).
 
 **Nothing happens when I hold the button.**
 
@@ -170,13 +170,9 @@ msix/             the Microsoft Store package: manifest, tiles, and pack.ps1 to 
 docs/             Arabic README and images
 ```
 
-**To release a new version**, raise `version` in `Cargo.toml` and push to `main`. GitHub Actions builds `MuteSense.exe` and publishes it as release `v<version>`, with its SHA-256, on the Releases page.
+**To release a new version**, raise `version` in `Cargo.toml`, build once (`cargo build`, which updates `Cargo.lock` to match), and push both to `main`. GitHub Actions runs the tests, builds `MuteSense.exe` and `MuteSense.msix` (the Microsoft Store package), and publishes them as release `v<version>`, with the exe's SHA-256, on the Releases page.
 
 </details>
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Team roles and details: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ## Made with AI
 

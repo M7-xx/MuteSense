@@ -27,4 +27,4 @@ Only the latest release gets security fixes. Download it from [the releases page
   Get-FileHash .\MuteSense.exe
   ```
 
-- Until releases are code-signed (see the [code signing policy](CODE_SIGNING_POLICY.md)), Windows may warn about an unknown publisher. The SHA-256 check shows that your file is the one GitHub built. It does not prove who published it.
+- The exe isn't code-signed, so Windows may warn about an unknown publisher. The SHA-256 check shows that your file is the one GitHub built. It does not prove who published it.

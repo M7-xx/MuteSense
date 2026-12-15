@@ -13,7 +13,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::gfx::Surface;
-use crate::view::{self, Interact, BG, PANEL_W};
+use crate::view::{self, Interact, PANEL_W};
 use crate::{app_icon, hwnd_of, CONN, HINST, WM_TRAY};
 
 static PANEL: AtomicIsize = AtomicIsize::new(0);
@@ -41,11 +41,13 @@ fn icon_data(owner: HWND) -> NOTIFYICONDATAW {
         hIcon: app_icon(unsafe { GetSystemMetrics(SM_CXSMICON) }),
         ..Default::default()
     };
-    let tip = match CONN.load(Ordering::Relaxed) {
-        0 => "MuteSense - waiting for DualSense",
-        _ => "MuteSense - DualSense connected",
+    let tip = match (CONN.load(Ordering::Relaxed), crate::battery()) {
+        (0, _) => "MuteSense - waiting for DualSense",
+        (_, Some(b)) if b.charging => "MuteSense - DualSense connected (charging)",
+        (_, _) => "MuteSense - DualSense connected",
     };
-    for (d, s) in nid.szTip.iter_mut().zip(tip.encode_utf16()) {
+    let cap = nid.szTip.len() - 1;
+    for (d, s) in nid.szTip.iter_mut().zip(tip.encode_utf16().take(cap)) {
         *d = s;
     }
     nid
@@ -205,7 +207,7 @@ fn paint(hwnd: HWND) {
         let mut p = p.borrow_mut();
         let Panel { surface, ui, .. } = &mut *p;
         surface.draw(hwnd, false, |c, w, _h| {
-            c.clear(BG);
+            c.clear(view::bg_color());
             ui.hits.clear();
             view::draw_panel(c, ui, w);
         });

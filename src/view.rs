@@ -2,6 +2,7 @@
 //! colors, toggles, sliders, rows, and the settings content itself.
 
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
@@ -13,25 +14,87 @@ use crate::{audio, settings, CONN};
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-// ---------------------------------------------------------------- palette (warm, quiet)
+// ---------------------------------------------------------------- palette (warm light / dark)
 
-pub const BG: Color = rgb(0xF6F4F1);
-pub const CARD: Color = rgb(0xFFFFFF);
-pub const LINE: Color = rgb(0xECE8E2);
-pub const INK: Color = rgb(0x22201D);
-pub const MUTED: Color = rgb(0x857F78);
-pub const FAINT: Color = rgb(0xB0AAA2);
-pub const TRACK: Color = rgb(0xE5E0D9);
-pub const HOVER: Color = rgb(0xF1EEEA);
-pub const CORAL: Color = rgb(0xDE6650);
-pub const GREEN: Color = rgb(0x4C9A6A);
+#[derive(Clone, Copy)]
+struct Theme {
+    dark: bool,
+    bg: Color,
+    card: Color,
+    line: Color,
+    ink: Color,
+    muted: Color,
+    faint: Color,
+    track: Color,
+    hover: Color,
+    hover_strong: Color,
+    off_hover: Color,
+    thumb: Color,
+    knob_on: Color,
+    knob_off: Color,
+    green: Color,
+    coral: Color,
+}
+
+fn theme(dark: bool) -> Theme {
+    if dark {
+        Theme {
+            dark: true,
+            bg: rgb(0x1B1A18),
+            card: rgb(0x252320),
+            line: rgb(0x34312D),
+            ink: rgb(0xF2EFEA),
+            muted: rgb(0x9E9890),
+            faint: rgb(0x6E6962),
+            track: rgb(0x3A3631),
+            hover: rgb(0x302D29),
+            hover_strong: rgb(0x3E3A35),
+            off_hover: rgb(0x47423C),
+            thumb: rgb(0x45413C),
+            knob_on: rgb(0x1B1A18),
+            knob_off: rgb(0xDCD7D0),
+            green: rgb(0x6CC08E),
+            coral: rgb(0xE8735E),
+        }
+    } else {
+        Theme {
+            dark: false,
+            bg: rgb(0xF6F4F1),
+            card: rgb(0xFFFFFF),
+            line: rgb(0xECE8E2),
+            ink: rgb(0x22201D),
+            muted: rgb(0x857F78),
+            faint: rgb(0xB0AAA2),
+            track: rgb(0xE5E0D9),
+            hover: rgb(0xF1EEEA),
+            hover_strong: rgb(0xE3DED7),
+            off_hover: rgb(0xDAD4CC),
+            thumb: rgb(0xD5CFC7),
+            knob_on: rgb(0xFFFFFF),
+            knob_off: rgb(0xFFFFFF),
+            green: rgb(0x4C9A6A),
+            coral: rgb(0xDE6650),
+        }
+    }
+}
+
+pub fn bg_color() -> Color {
+    theme(settings::get().dark_mode).bg
+}
+
+pub fn scrollbar_color() -> Color {
+    theme(settings::get().dark_mode).thumb
+}
 
 // ---------------------------------------------------------------- actions
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Popup,
+    ControllerAlerts,
+    DarkMode,
     Sound,
+    SoundVolume,
     WhileHeld,
     Autostart,
     Hold,
@@ -41,6 +104,35 @@ pub enum Act {
     Preview,
     OpenApp,
     Quit,
+}
+
+pub const VOL_TIMER: usize = 9;
+const VOL_HIDE_AFTER: Duration = Duration::from_secs(3);
+
+thread_local! {
+    static VOLUME_UNTIL: RefCell<Option<Instant>> = const { RefCell::new(None) };
+}
+
+pub fn volume_visible() -> bool {
+    VOLUME_UNTIL.with(|v| v.borrow().map(|t| Instant::now() < t).unwrap_or(false))
+}
+
+fn show_volume_temporarily() {
+    VOLUME_UNTIL.with(|v| *v.borrow_mut() = Some(Instant::now() + VOL_HIDE_AFTER));
+    crate::app::set_volume_timer(true);
+}
+
+pub fn hide_volume() {
+    VOLUME_UNTIL.with(|v| *v.borrow_mut() = None);
+    crate::app::set_volume_timer(false);
+}
+
+pub fn on_volume_timer(hwnd: HWND) {
+    let expired = VOLUME_UNTIL.with(|v| v.borrow().map(|t| Instant::now() >= t).unwrap_or(true));
+    if expired {
+        hide_volume();
+        redraw(hwnd);
+    }
 }
 
 impl Act {
@@ -107,9 +199,15 @@ impl Interact {
                 }
                 if let Some((act, r)) = self.drag.clone() {
                     set_slider(&act, (x - r.x) / r.w);
+                    if act == Act::Volume {
+                        fx.push(Effect::TouchVolume);
+                    }
                     fx.push(Effect::RedrawAll);
                 } else {
                     let h = self.at(x, y).map(|h| h.1);
+                    if h == Some(Act::Volume) {
+                        fx.push(Effect::TouchVolume);
+                    }
                     if h != self.hover {
                         self.hover = h;
                         fx.push(Effect::Redraw);
@@ -126,6 +224,9 @@ impl Interact {
                 if let Some((r, act)) = self.at(x, y) {
                     if act.is_slider() {
                         set_slider(&act, (x - r.x) / r.w);
+                        if act == Act::Volume {
+                            fx.push(Effect::TouchVolume);
+                        }
                         self.drag = Some((act, r));
                         fx.push(Effect::Capture(true));
                         fx.push(Effect::RedrawAll);
@@ -138,6 +239,7 @@ impl Interact {
                 if let Some((act, _)) = self.drag.take() {
                     fx.push(Effect::Capture(false));
                     if act == Act::Volume {
+                        fx.push(Effect::TouchVolume);
                         fx.push(Effect::Chime); // let them hear the new level
                     }
                     fx.push(Effect::RedrawAll);
@@ -168,6 +270,7 @@ pub enum Effect {
     RedrawAll,
     Capture(bool),
     Chime,
+    TouchVolume,
     Activate(Act),
 }
 
@@ -183,7 +286,12 @@ pub fn apply(hwnd: HWND, fx: Vec<Effect>) {
             Effect::Capture(false) => unsafe {
                 let _ = ReleaseCapture();
             },
-            Effect::Chime => crate::sound::play(Some(false)),
+            Effect::Chime => crate::sound::play(crate::sound::Chime::Unmuted),
+            Effect::TouchVolume => {
+                if volume_visible() {
+                    show_volume_temporarily();
+                }
+            }
             Effect::Activate(a) => activate(a, hwnd),
         }
     }
@@ -219,14 +327,31 @@ fn set_slider(act: &Act, t: f32) {
 fn activate(act: Act, hwnd: HWND) {
     match act {
         Act::Popup => settings::update(|s| s.popup = !s.popup),
+        Act::ControllerAlerts => settings::update(|s| s.controller_alerts = !s.controller_alerts),
+        Act::DarkMode => {
+            settings::update(|s| s.dark_mode = !s.dark_mode);
+            crate::app::apply_theme();
+        }
         Act::Sound => {
             settings::update(|s| s.sounds = !s.sounds);
             if settings::get().sounds {
-                crate::sound::play(Some(false));
+                show_volume_temporarily();
+                crate::sound::play(crate::sound::Chime::Unmuted);
+            } else {
+                hide_volume();
+            }
+        }
+        Act::SoundVolume => {
+            if settings::get().sounds {
+                if volume_visible() {
+                    hide_volume();
+                } else {
+                    show_volume_temporarily();
+                }
             }
         }
         Act::WhileHeld => settings::update(|s| s.while_held = !s.while_held),
-        Act::Autostart => crate::set_autostart(!crate::autostart_enabled()),
+        Act::Autostart => crate::startup::toggle(),
         Act::Game(exe) => settings::toggle_game(&exe),
         Act::Refresh => refresh_games(),
         Act::Preview => crate::preview(hwnd),
@@ -284,9 +409,13 @@ fn panel_rows() -> usize {
 // ---------------------------------------------------------------- small pieces
 
 /// The MuteSense mark: dark rounded square, white speaker, coral cross.
-pub fn mark(c: &mut Canvas, x: f32, y: f32, size: f32) {
-    c.fill(R::new(x, y, size, size), size * 0.24, rgb(0x1E1D1B));
-    speaker(c, x + size * 0.44, y + size / 2.0, size * 0.62, rgb(0xFFFFFF), Some(true), CORAL);
+fn mark(c: &mut Canvas, x: f32, y: f32, size: f32, t: Theme) {
+    let bg = if t.dark { rgb(0x2E2B27) } else { rgb(0x1E1D1B) };
+    c.fill(R::new(x, y, size, size), size * 0.24, bg);
+    if t.dark {
+        c.stroke(R::new(x, y, size, size), size * 0.24, t.line, 1.0);
+    }
+    speaker(c, x + size * 0.44, y + size / 2.0, size * 0.62, rgb(0xFFFFFF), Some(true), t.coral);
 }
 
 /// Speaker icon centered near (cx, cy). state: Some(true) muted (cross), Some(false) sound waves.
@@ -319,47 +448,74 @@ pub fn speaker(c: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, state:
     }
 }
 
-pub fn toggle(c: &mut Canvas, x: f32, y: f32, on: bool, hover: bool) {
-    let track = if on { INK } else if hover { rgb(0xDAD4CC) } else { TRACK };
+fn toggle(c: &mut Canvas, x: f32, y: f32, on: bool, hover: bool, t: Theme) {
+    let track = if on { t.ink } else if hover { t.off_hover } else { t.track };
     c.fill(R::new(x, y, 36.0, 20.0), 10.0, track);
     let kx = if on { x + 26.0 } else { x + 10.0 };
-    c.circle(kx, y + 10.5, 8.0, rgb(0x000000).alpha(0.08)); // soft knob shadow
-    c.circle(kx, y + 10.0, 8.0, rgb(0xFFFFFF));
+    c.circle(kx, y + 10.5, 8.0, rgb(0x000000).alpha(if t.dark { 0.25 } else { 0.08 }));
+    c.circle(kx, y + 10.0, 8.0, if on { t.knob_on } else { t.knob_off });
 }
 
-pub fn slider(c: &mut Canvas, r: R, t: f32, hover: bool) {
+fn slider(c: &mut Canvas, r: R, v: f32, hover: bool, t: Theme) {
     let cy = r.y + r.h / 2.0;
-    let t = t.clamp(0.0, 1.0);
-    c.fill(R::new(r.x, cy - 2.0, r.w, 4.0), 2.0, TRACK);
-    c.fill(R::new(r.x, cy - 2.0, r.w * t, 4.0), 2.0, INK);
-    let kx = r.x + r.w * t;
+    let v = v.clamp(0.0, 1.0);
+    c.fill(R::new(r.x, cy - 2.0, r.w, 4.0), 2.0, t.track);
+    c.fill(R::new(r.x, cy - 2.0, r.w * v, 4.0), 2.0, t.ink);
+    let kx = r.x + r.w * v;
     let rad = if hover { 8.0 } else { 7.0 };
-    c.circle(kx, cy + 0.6, rad, rgb(0x000000).alpha(0.10));
+    c.circle(kx, cy + 0.6, rad, rgb(0x000000).alpha(if t.dark { 0.28 } else { 0.10 }));
     c.circle(kx, cy, rad, rgb(0xFFFFFF));
-    c.circle(kx, cy, rad - 2.5, INK);
+    c.circle(kx, cy, rad - 2.5, if t.dark { rgb(0x1B1A18) } else { t.ink });
 }
 
 /// Small pill button. Returns its rect.
-pub fn pill(c: &mut Canvas, ui: &mut Interact, label: &str, right: f32, cy: f32, act: Act) -> R {
+fn pill(c: &mut Canvas, ui: &mut Interact, label: &str, right: f32, cy: f32, act: Act, t: Theme) -> R {
     let w = text_width(label, 12.5, 500) + 24.0;
     let r = R::new(right - w, cy - 14.0, w, 28.0);
-    let bg = if ui.is_hover(&act) { rgb(0xE3DED7) } else { HOVER };
+    let bg = if ui.is_hover(&act) { t.hover_strong } else { t.hover };
     c.fill(r, 14.0, bg);
-    c.text(label, r, 12.5, 500, INK, Align::Center);
+    c.text(label, r, 12.5, 500, t.ink, Align::Center);
     ui.hit(r, act);
     r
 }
 
-/// Plain text button (used in the tray panel footer).
-pub fn text_button(c: &mut Canvas, ui: &mut Interact, label: &str, x: f32, cy: f32, align_right: bool, act: Act) {
+/// Plain text button (used in the tray panel footer). Returns its width.
+fn text_button(c: &mut Canvas, ui: &mut Interact, label: &str, x: f32, cy: f32, align_right: bool, act: Act, t: Theme) -> f32 {
     let w = text_width(label, 12.0, 500) + 18.0;
     let r = if align_right { R::new(x - w, cy - 13.0, w, 26.0) } else { R::new(x, cy - 13.0, w, 26.0) };
     let hover = ui.is_hover(&act);
     if hover {
-        c.fill(r, 7.0, HOVER);
+        c.fill(r, 7.0, t.hover);
     }
-    c.text(label, r, 12.0, 500, if hover { INK } else { MUTED }, Align::Center);
+    c.text(label, r, 12.0, 500, if hover { t.ink } else { t.muted }, Align::Center);
     ui.hit(r, act);
+    w
+}
+
+/// Moon (in light mode) or Sun (in dark mode) icon button in the tray panel footer.
+fn theme_button(c: &mut Canvas, ui: &mut Interact, right: f32, cy: f32, t: Theme) {
+    let r = R::new(right - 26.0, cy - 13.0, 26.0, 26.0);
+    let hover = ui.is_hover(&Act::DarkMode);
+    let btn_bg = if hover {
+        c.fill(r, 7.0, t.hover);
+        t.hover
+    } else {
+        t.bg
+    };
+    let fg = if hover { t.ink } else { t.muted };
+    let (cx, icy) = (r.x + 13.0, r.y + 13.0);
+    if t.dark {
+        c.circle(cx, icy, 2.7, fg);
+        for k in 0..8 {
+            let a = (k as f32) * std::f32::consts::FRAC_PI_4;
+            let (ca, sa) = (a.cos(), a.sin());
+            c.line(cx + ca * 4.3, icy + sa * 4.3, cx + ca * 5.8, icy + sa * 5.8, fg, 1.3);
+        }
+    } else {
+        c.circle(cx - 0.5, icy + 0.3, 5.2, fg);
+        c.circle(cx + 2.1, icy - 1.6, 4.5, btn_bg);
+    }
+    ui.hit(r, Act::DarkMode);
 }
 
 fn status() -> (&'static str, bool) {
@@ -370,10 +526,87 @@ fn status() -> (&'static str, bool) {
     }
 }
 
-fn status_line(c: &mut Canvas, x: f32, y: f32, w: f32, size: f32) {
+fn status_line(c: &mut Canvas, x: f32, y: f32, w: f32, size: f32, t: Theme) {
     let (text, ok) = status();
-    c.circle(x + 4.0, y + 9.0, 3.5, if ok { GREEN } else { FAINT });
-    c.text(text, R::new(x + 14.0, y, w - 14.0, 18.0), size, 400, MUTED, Align::Left);
+    c.circle(x + 4.0, y + 9.0, 3.5, if ok { t.green } else { t.faint });
+    c.text(text, R::new(x + 14.0, y, (w - 14.0).max(0.0), 18.0), size, 400, t.muted, Align::Left);
+}
+
+/// Fill color for a battery percentage, tuned for light (`dark_bg = false`) or dark (`dark_bg = true`) surfaces.
+pub fn battery_color(pct: u8, dark_bg: bool) -> Color {
+    if dark_bg {
+        if pct <= 20 { rgb(0xE8735E) } else if pct <= 45 { rgb(0xE3B55B) } else { rgb(0x6CC08E) }
+    } else if pct <= 20 {
+        rgb(0xDE6650)
+    } else if pct <= 45 {
+        rgb(0xD49B35)
+    } else {
+        rgb(0x4C9A6A)
+    }
+}
+
+/// Draws a horizontal battery icon at (x, y) of body size (w, h) plus a 2px terminal nub on the right.
+/// Uses an inner empty track and proportional fill without a large minimum floor so each 10% step is distinct.
+pub fn battery_icon(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, pct: u8, dark_bg: bool) {
+    let frame = if dark_bg { rgb(0xF4F2EF).alpha(0.58) } else { rgb(0x857F78).alpha(0.78) };
+    let track = if dark_bg { rgb(0xFFFFFF).alpha(0.10) } else { rgb(0x000000).alpha(0.08) };
+    let r = (h * 0.23).max(2.0);
+    c.stroke(R::new(x, y, w, h), r, frame, 1.3);
+    let nub_h = h * 0.44;
+    c.fill(R::new(x + w + 0.8, y + (h - nub_h) / 2.0, 2.0, nub_h), 0.9, frame);
+    let pad = if w >= 22.0 { 2.0 } else { 1.8 };
+    let max_fw = (w - pad * 2.0).max(0.0);
+    let inner_h = (h - pad * 2.0).max(0.0);
+    if max_fw > 0.0 && inner_h > 0.0 {
+        c.fill(R::new(x + pad, y + pad, max_fw, inner_h), 1.0, track);
+        if pct > 0 {
+            let fw = (max_fw * (pct as f32 / 100.0)).clamp(1.0_f32.min(max_fw), max_fw);
+            c.fill(R::new(x + pad, y + pad, fw, inner_h), 1.0, battery_color(pct, dark_bg));
+        }
+    }
+}
+
+/// Small lightning bolt centered at (cx, cy) with height `h`.
+pub fn bolt_icon(c: &mut Canvas, cx: f32, cy: f32, h: f32, color: Color) {
+    let u = h / 10.0;
+    c.polygon(
+        &[
+            (cx + 0.9 * u, cy - 5.0 * u),
+            (cx - 2.8 * u, cy + 0.5 * u),
+            (cx + 0.1 * u, cy + 0.5 * u),
+            (cx - 0.9 * u, cy + 5.0 * u),
+            (cx + 2.8 * u, cy - 0.5 * u),
+            (cx - 0.1 * u, cy - 0.5 * u),
+        ],
+        color,
+    );
+}
+
+/// Battery pill showing a colored level icon (plus charging bolt when plugged in). Returns pill width.
+pub fn battery_badge(c: &mut Canvas, right: f32, cy: f32, b: crate::Battery, compact: bool, dark_bg: bool) -> f32 {
+    let (pad_x, h, bw, bh, bolt_w) = if compact {
+        (9.0, 24.0, 24.0, 12.5, 8.5)
+    } else {
+        (11.0, 30.0, 30.0, 15.0, 11.0)
+    };
+    let bw_bolt = if b.charging { bolt_w } else { 0.0 };
+    let nub_w = 2.8;
+    let w = pad_x * 2.0 + bw_bolt + bw + nub_w;
+    let r = R::new(right - w, cy - h / 2.0, w, h);
+    let (bg, border) = if dark_bg {
+        (rgb(0x2B2926), rgb(0x3D3934))
+    } else {
+        (rgb(0xFFFFFF), rgb(0xECE8E2))
+    };
+    c.fill(r, h / 2.0, bg);
+    c.stroke(r, h / 2.0, border, 1.0);
+    let mut cx = r.x + pad_x;
+    if b.charging {
+        bolt_icon(c, cx + bolt_w * 0.35, cy, bh - 1.5, battery_color(b.pct, dark_bg));
+        cx += bolt_w;
+    }
+    battery_icon(c, cx, cy - bh / 2.0, bw, bh, b.pct, dark_bg);
+    w
 }
 
 // ---------------------------------------------------------------- rows
@@ -385,14 +618,15 @@ struct Rows {
     first: bool,
     /// tighter rows for the tray panel
     compact: bool,
+    t: Theme,
 }
 
 impl Rows {
-    fn new(x: f32, y: f32, w: f32) -> Rows {
-        Rows { x, w, y, first: true, compact: false }
+    fn new(x: f32, y: f32, w: f32, t: Theme) -> Rows {
+        Rows { x, w, y, first: true, compact: false, t }
     }
-    fn compact(x: f32, y: f32, w: f32) -> Rows {
-        Rows { x, w, y, first: true, compact: true }
+    fn compact(x: f32, y: f32, w: f32, t: Theme) -> Rows {
+        Rows { x, w, y, first: true, compact: true, t }
     }
     fn inset(&self) -> f32 {
         if self.compact { 12.0 } else { 16.0 }
@@ -400,7 +634,7 @@ impl Rows {
     fn divider(&mut self, c: &mut Canvas) {
         if !self.first {
             let i = self.inset();
-            c.fill(R::new(self.x + i, self.y, self.w - 2.0 * i, 1.0), 0.0, LINE);
+            c.fill(R::new(self.x + i, self.y, self.w - 2.0 * i, 1.0), 0.0, self.t.line);
         }
         self.first = false;
     }
@@ -421,27 +655,27 @@ impl Rows {
         let size = if self.compact { 13.0 } else { 13.5 };
         match desc {
             Some(d) => {
-                c.text(title, R::new(tx, self.y + 10.0, tw, 20.0), size, 500, INK, Align::Left);
-                c.text(d, R::new(tx, self.y + 29.0, tw, 18.0), 12.0, 400, MUTED, Align::Left);
+                c.text(title, R::new(tx, self.y + 10.0, tw, 20.0), size, 500, self.t.ink, Align::Left);
+                c.text(d, R::new(tx, self.y + 29.0, tw, 18.0), 12.0, 400, self.t.muted, Align::Left);
             }
-            None => c.text(title, R::new(tx, self.y, tw, h), size, 500, INK, Align::Left),
+            None => c.text(title, R::new(tx, self.y, tw, h), size, 500, self.t.ink, Align::Left),
         }
-        toggle(c, self.x + self.w - i - 36.0, self.y + (h - 20.0) / 2.0, on, hover);
+        toggle(c, self.x + self.w - i - 36.0, self.y + (h - 20.0) / 2.0, on, hover, self.t);
         ui.hit(r, act);
         self.y += h;
     }
 
     /// Label + value text on top, slider underneath.
-    fn slider(&mut self, c: &mut Canvas, ui: &mut Interact, title: &str, value: &str, t: f32, act: Act, compact: bool) {
+    fn slider(&mut self, c: &mut Canvas, ui: &mut Interact, title: &str, value: &str, v: f32, act: Act, compact: bool) {
         self.divider(c);
         let tx = self.x + 16.0;
         let tw = self.w - 32.0;
-        let (size, weight, color) = if compact { (12.5, 400, MUTED) } else { (13.5, 500, INK) };
+        let (size, weight, color) = if compact { (12.5, 400, self.t.muted) } else { (13.5, 500, self.t.ink) };
         c.text(title, R::new(tx, self.y + 10.0, tw, 20.0), size, weight, color, Align::Left);
-        c.text(value, R::new(tx, self.y + 10.0, tw, 20.0), 12.5, 500, MUTED, Align::Right);
+        c.text(value, R::new(tx, self.y + 10.0, tw, 20.0), 12.5, 500, self.t.muted, Align::Right);
         let sr = R::new(tx + 7.0, self.y + 32.0, tw - 14.0, 22.0);
         let hover = ui.is_hover(&act);
-        slider(c, sr, t, hover);
+        slider(c, sr, v, hover, self.t);
         ui.hit(R::new(sr.x - 8.0, sr.y - 4.0, sr.w + 16.0, sr.h + 8.0), act);
         self.y += 62.0;
     }
@@ -459,13 +693,13 @@ impl Rows {
         let tw = self.w - 2.0 * i - 48.0;
         let sub = if g.running { g.exe.clone() } else { format!("{} · not running", g.exe) };
         if compact {
-            c.text(&g.name, R::new(tx, self.y + 5.0, tw, 19.0), 12.5, 500, INK, Align::Left);
-            c.text(&sub, R::new(tx, self.y + 22.0, tw, 15.0), 11.0, 400, FAINT, Align::Left);
+            c.text(&g.name, R::new(tx, self.y + 5.0, tw, 19.0), 12.5, 500, self.t.ink, Align::Left);
+            c.text(&sub, R::new(tx, self.y + 22.0, tw, 15.0), 11.0, 400, self.t.faint, Align::Left);
         } else {
-            c.text(&g.name, R::new(tx, self.y + 9.0, tw, 20.0), 13.5, 500, INK, Align::Left);
-            c.text(&sub, R::new(tx, self.y + 28.0, tw, 16.0), 12.0, 400, MUTED, Align::Left);
+            c.text(&g.name, R::new(tx, self.y + 9.0, tw, 20.0), 13.5, 500, self.t.ink, Align::Left);
+            c.text(&sub, R::new(tx, self.y + 28.0, tw, 16.0), 12.0, 400, self.t.muted, Align::Left);
         }
-        toggle(c, self.x + self.w - i - 36.0, self.y + (h - 20.0) / 2.0, on, hover);
+        toggle(c, self.x + self.w - i - 36.0, self.y + (h - 20.0) / 2.0, on, hover, self.t);
         ui.hit(r, act);
         self.y += h;
     }
@@ -478,14 +712,14 @@ impl Rows {
     }
 }
 
-/// White card with a hairline border; rows are drawn on top of it.
-fn card(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32) {
-    c.fill(R::new(x, y, w, h), 12.0, CARD);
-    c.stroke(R::new(x, y, w, h), 12.0, LINE, 1.0);
+/// Card with a hairline border; rows are drawn on top of it.
+fn card(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, t: Theme) {
+    c.fill(R::new(x, y, w, h), 12.0, t.card);
+    c.stroke(R::new(x, y, w, h), 12.0, t.line, 1.0);
 }
 
-fn section(c: &mut Canvas, title: &str, x: f32, y: f32, w: f32) {
-    c.text(title, R::new(x + 4.0, y, w, 20.0), 12.5, 600, MUTED, Align::Left);
+fn section(c: &mut Canvas, title: &str, x: f32, y: f32, w: f32, t: Theme) {
+    c.text(title, R::new(x + 4.0, y, w, 20.0), 12.5, 600, t.muted, Align::Left);
 }
 
 // ---------------------------------------------------------------- the app window
@@ -497,55 +731,77 @@ const ROW_SLIDER: f32 = 62.0;
 /// Draws the whole app window. Returns the content height.
 pub fn draw_app(c: &mut Canvas, ui: &mut Interact, w: f32) -> f32 {
     let st = settings::get();
+    let t = theme(st.dark_mode);
     // content stays a comfortable width and centered when the window is wide
     let cw = (w - 44.0).min(520.0);
     let pad = (w - cw) / 2.0;
     let mut y = 22.0;
 
     // header
-    mark(c, pad, y, 40.0);
-    c.text("MuteSense", R::new(pad + 54.0, y - 1.0, cw - 54.0, 24.0), 19.0, 600, INK, Align::Left);
-    status_line(c, pad + 54.0, y + 22.0, cw - 54.0, 12.5);
+    mark(c, pad, y, 40.0, t);
+    let bat_w = crate::battery().map(|b| battery_badge(c, pad + cw, y + 20.0, b, false, t.dark) + 10.0).unwrap_or(0.0);
+    c.text("MuteSense", R::new(pad + 54.0, y - 1.0, (cw - 54.0 - bat_w).max(40.0), 24.0), 19.0, 600, t.ink, Align::Left);
+    status_line(c, pad + 54.0, y + 22.0, (cw - 54.0 - bat_w).max(40.0), 12.5, t);
     y += 64.0;
 
     // controller
-    section(c, "Controller", pad, y, cw);
+    section(c, "Controller", pad, y, cw, t);
     y += 26.0;
-    card(c, pad, y, cw, ROW_SLIDER + ROW_DESC);
-    let mut rows = Rows::new(pad, y, cw);
+    card(c, pad, y, cw, ROW_SLIDER + ROW_DESC, t);
+    let mut rows = Rows::new(pad, y, cw, t);
     rows.slider(c, ui, "Hold time", &format!("{:.1} s", st.hold_ms as f32 / 1000.0), (st.hold_ms as f32 - 200.0) / 1300.0, Act::Hold, false);
     rows.toggle(c, ui, "Mute only while holding", Some("Let go of the button to unmute"), st.while_held, Act::WhileHeld);
     y = rows.y + 22.0;
 
     // feedback
-    section(c, "Feedback", pad, y, cw);
+    section(c, "Feedback", pad, y, cw, t);
     y += 26.0;
-    let h = ROW_DESC * 3.0 + if st.sounds { ROW_SLIDER } else { 0.0 };
-    card(c, pad, y, cw, h);
-    let mut rows = Rows::new(pad, y, cw);
+    let show_vol = st.sounds && volume_visible();
+    let h = ROW_DESC * 3.0 + if show_vol { ROW_SLIDER } else { 0.0 };
+    card(c, pad, y, cw, h, t);
+    let mut rows = Rows::new(pad, y, cw, t);
     rows.toggle(c, ui, "Popup", Some("Top-right corner of the game's screen"), st.popup, Act::Popup);
-    rows.toggle(c, ui, "Sound", Some("A soft chime when you mute and unmute"), st.sounds, Act::Sound);
-    if st.sounds {
+    rows.toggle(c, ui, "Controller alerts", Some("Battery almost out, ran out, or disconnected"), st.controller_alerts, Act::ControllerAlerts);
+    // Sound bar: when Sound is on, clicking the bar shows/hides Volume; clicking the switch toggles Sound.
+    {
+        rows.divider(c);
+        let ry = rows.y;
+        let i = rows.inset();
+        let tx = rows.x + i;
+        let switch_x = rows.x + rows.w - i - 36.0;
+        let tw = switch_x - tx - 12.0;
+        c.text("Sound", R::new(tx, ry + 10.0, tw, 20.0), 13.5, 500, t.ink, Align::Left);
+        c.text("A soft chime when you mute and unmute", R::new(tx, ry + 29.0, tw, 18.0), 12.0, 400, t.muted, Align::Left);
+        if st.sounds && !show_vol {
+            let vc = if ui.is_hover(&Act::SoundVolume) { t.ink } else { t.muted };
+            c.text(&format!("{}%", st.volume), R::new(tx, ry, tw, ROW_DESC), 12.5, 500, vc, Align::Right);
+        }
+        toggle(c, switch_x, ry + (ROW_DESC - 20.0) / 2.0, st.sounds, ui.is_hover(&Act::Sound), t);
+        if st.sounds {
+            ui.hit(R::new(rows.x, ry, switch_x - rows.x - 6.0, ROW_DESC), Act::SoundVolume);
+            ui.hit(R::new(switch_x - 6.0, ry, rows.x + rows.w - (switch_x - 6.0), ROW_DESC), Act::Sound);
+        } else {
+            ui.hit(R::new(rows.x, ry, rows.w, ROW_DESC), Act::Sound);
+        }
+        rows.y += ROW_DESC;
+    }
+    if show_vol {
         rows.slider(c, ui, "Volume", &format!("{}%", st.volume), st.volume as f32 / 100.0, Act::Volume, true);
     }
-    let r = rows.custom(c, ROW_DESC);
-    c.text("Try it", R::new(r.x + 16.0, r.y + 10.0, 200.0, 20.0), 13.5, 500, INK, Align::Left);
-    c.text("Shows the popup and plays the sound", R::new(r.x + 16.0, r.y + 29.0, cw - 130.0, 18.0), 12.0, 400, MUTED, Align::Left);
-    pill(c, ui, "Preview", r.x + r.w - 16.0, r.y + r.h / 2.0, Act::Preview);
     y = rows.y + 22.0;
 
     // games
-    section(c, "Games", pad, y, cw);
-    text_button(c, ui, "Refresh", pad + cw + 6.0, y + 9.0, true, Act::Refresh);
+    section(c, "Games", pad, y, cw, t);
+    text_button(c, ui, "Refresh", pad + cw + 6.0, y + 9.0, true, Act::Refresh, t);
     y += 26.0;
     let n = games_len();
     let h = if n == 0 { 64.0 } else { n as f32 * 54.0 };
-    card(c, pad, y, cw, h);
+    card(c, pad, y, cw, h, t);
     if n == 0 {
-        c.text("Start a game, then press Refresh.", R::new(pad, y, cw, h), 13.0, 400, MUTED, Align::Center);
+        c.text("Start a game, then press Refresh.", R::new(pad, y, cw, h), 13.0, 400, t.muted, Align::Center);
         y += h + 22.0;
     } else {
-        let mut rows = Rows::new(pad, y, cw);
+        let mut rows = Rows::new(pad, y, cw, t);
         GAMES.with(|g| {
             for row in g.borrow().iter() {
                 rows.game(c, ui, row);
@@ -555,20 +811,27 @@ pub fn draw_app(c: &mut Canvas, ui: &mut Interact, w: f32) -> f32 {
     }
 
     // general
-    section(c, "General", pad, y, cw);
+    section(c, "General", pad, y, cw, t);
     y += 26.0;
-    card(c, pad, y, cw, ROW);
-    let mut rows = Rows::new(pad, y, cw);
-    rows.toggle(c, ui, "Start with Windows", None, crate::autostart_enabled(), Act::Autostart);
+    let startup_hint = crate::startup::hint();
+    let startup_h = if startup_hint.is_some() { ROW_DESC } else { ROW };
+    card(c, pad, y, cw, startup_h + ROW + ROW_DESC, t);
+    let mut rows = Rows::new(pad, y, cw, t);
+    rows.toggle(c, ui, "Start with Windows", startup_hint, crate::startup::enabled(), Act::Autostart);
+    rows.toggle(c, ui, "Dark mode", None, st.dark_mode, Act::DarkMode);
+    let r = rows.custom(c, ROW_DESC);
+    c.text("Try it", R::new(r.x + 16.0, r.y + 10.0, 200.0, 20.0), 13.5, 500, t.ink, Align::Left);
+    c.text("Shows the popup and plays the sound", R::new(r.x + 16.0, r.y + 29.0, cw - 130.0, 18.0), 12.0, 400, t.muted, Align::Left);
+    pill(c, ui, "Preview", r.x + r.w - 16.0, r.y + r.h / 2.0, Act::Preview, t);
     y = rows.y + 26.0;
 
-    c.text("made with love by M7-xx", R::new(pad, y, cw, 18.0), 12.0, 400, FAINT, Align::Center);
+    c.text("made with love by M7-xx", R::new(pad, y, cw, 18.0), 12.0, 400, t.faint, Align::Center);
     y + 18.0 + 20.0
 }
 
 // ---------------------------------------------------------------- the tray panel
 
-pub const PANEL_W: f32 = 256.0;
+pub const PANEL_W: f32 = 268.0;
 const P_ROW: f32 = 40.0;
 const P_GAME: f32 = 42.0;
 
@@ -576,7 +839,7 @@ const P_GAME: f32 = 42.0;
 pub fn panel_height() -> f32 {
     let rows = panel_rows();
     let list = if rows == 0 { 44.0 } else { rows as f32 * P_GAME };
-    12.0 + 30.0 + 12.0 // header
+    12.0 + 34.0 + 12.0 // header
         + P_ROW * 2.0 + 14.0 // popup + sound
         + 22.0 + list + 10.0 // games
         + 38.0 // footer
@@ -588,35 +851,37 @@ pub fn panel_scroll_max() -> f32 {
 
 pub fn draw_panel(c: &mut Canvas, ui: &mut Interact, w: f32) {
     let st = settings::get();
+    let t = theme(st.dark_mode);
     let pad = 10.0;
     let cw = w - pad * 2.0;
     let mut y = 12.0;
 
-    mark(c, pad + 2.0, y + 2.0, 26.0);
-    c.text("MuteSense", R::new(pad + 36.0, y - 3.0, cw - 36.0, 19.0), 13.5, 600, INK, Align::Left);
-    status_line(c, pad + 36.0, y + 14.0, cw - 36.0, 11.0);
-    y += 30.0 + 12.0;
+    mark(c, pad + 2.0, y + 2.0, 26.0, t);
+    let bat_w = crate::battery().map(|b| battery_badge(c, pad + cw, y + 6.0, b, true, t.dark) + 6.0).unwrap_or(0.0);
+    c.text("MuteSense", R::new(pad + 36.0, y - 3.0, (cw - 36.0 - bat_w).max(40.0), 18.0), 13.5, 600, t.ink, Align::Left);
+    status_line(c, pad + 36.0, y + 18.0, cw - 36.0, 11.0, t);
+    y += 34.0 + 12.0;
 
-    card(c, pad, y, cw, P_ROW * 2.0);
-    let mut rows = Rows::compact(pad, y, cw);
+    card(c, pad, y, cw, P_ROW * 2.0, t);
+    let mut rows = Rows::compact(pad, y, cw, t);
     rows.toggle(c, ui, "Popup", None, st.popup, Act::Popup);
     rows.toggle(c, ui, "Sound", None, st.sounds, Act::Sound);
     y = rows.y + 14.0;
 
-    c.text("Games", R::new(pad + 2.0, y - 2.0, cw, 18.0), 11.5, 600, MUTED, Align::Left);
+    c.text("Games", R::new(pad + 2.0, y - 2.0, cw, 18.0), 11.5, 600, t.muted, Align::Left);
     y += 22.0;
     let visible = panel_rows();
     let list_h = if visible == 0 { 44.0 } else { visible as f32 * P_GAME };
-    card(c, pad, y, cw, list_h);
+    card(c, pad, y, cw, list_h, t);
     if visible == 0 {
-        c.text("Start a game to see it here", R::new(pad, y, cw, list_h), 12.0, 400, MUTED, Align::Center);
+        c.text("Start a game to see it here", R::new(pad, y, cw, list_h), 12.0, 400, t.muted, Align::Center);
     } else {
         // scrollable list: games that are on first, then the rest
         ui.list_scroll = ui.list_scroll.clamp(0.0, panel_scroll_max());
         let view = R::new(pad + 1.0, y + 1.0, cw - 2.0, list_h - 2.0);
         c.clip(view);
         ui.clip = Some(view);
-        let mut rows = Rows::compact(pad, y - ui.list_scroll, cw);
+        let mut rows = Rows::compact(pad, y - ui.list_scroll, cw, t);
         GAMES.with(|g| {
             for row in g.borrow().iter() {
                 rows.game(c, ui, row);
@@ -629,12 +894,13 @@ pub fn draw_panel(c: &mut Canvas, ui: &mut Interact, w: f32) {
             let total = list_h + max;
             let bar_h = (list_h * list_h / total).max(16.0);
             let bar_y = y + 4.0 + (list_h - 8.0 - bar_h) * (ui.list_scroll / max);
-            c.fill(R::new(pad + cw - 4.5, bar_y, 2.5, bar_h), 1.25, rgb(0xD5CFC7));
+            c.fill(R::new(pad + cw - 4.5, bar_y, 2.5, bar_h), 1.25, t.thumb);
         }
     }
     y += list_h + 10.0;
 
-    c.fill(R::new(0.0, y, w, 1.0), 0.0, LINE);
-    text_button(c, ui, "Open MuteSense", pad - 4.0, y + 19.0, false, Act::OpenApp);
-    text_button(c, ui, "Quit", w - pad + 4.0, y + 19.0, true, Act::Quit);
+    c.fill(R::new(0.0, y, w, 1.0), 0.0, t.line);
+    text_button(c, ui, "Open MuteSense", pad - 4.0, y + 19.0, false, Act::OpenApp, t);
+    let quit_w = text_button(c, ui, "Quit", w - pad + 4.0, y + 19.0, true, Act::Quit, t);
+    theme_button(c, ui, w - pad + 4.0 - quit_w - 4.0, y + 19.0, t);
 }

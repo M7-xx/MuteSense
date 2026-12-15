@@ -7,6 +7,9 @@ use std::sync::Mutex;
 pub struct Settings {
     pub hold_ms: u32,
     pub while_held: bool,
+    /// popups for low battery, battery out, and disconnects
+    pub controller_alerts: bool,
+    pub dark_mode: bool,
     pub popup: bool,
     pub sounds: bool,
     /// chime volume, 0–100
@@ -18,6 +21,8 @@ pub struct Settings {
 static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
     hold_ms: 500,
     while_held: false,
+    controller_alerts: true,
+    dark_mode: false,
     popup: true,
     sounds: true,
     volume: 60,
@@ -54,8 +59,8 @@ pub fn toggle_game(exe: &str) {
 
 fn save(s: &Settings) {
     let mut out = format!(
-        "hold_ms={}\r\nwhile_held={}\r\npopup={}\r\nsounds={}\r\nvolume={}\r\n",
-        s.hold_ms, s.while_held as u8, s.popup as u8, s.sounds as u8, s.volume
+        "hold_ms={}\r\nwhile_held={}\r\ncontroller_alerts={}\r\ndark_mode={}\r\npopup={}\r\nsounds={}\r\nvolume={}\r\n",
+        s.hold_ms, s.while_held as u8, s.controller_alerts as u8, s.dark_mode as u8, s.popup as u8, s.sounds as u8, s.volume
     );
     for g in &s.games {
         out.push_str(&format!("game={g}\r\n"));
@@ -84,6 +89,9 @@ pub fn load() -> bool {
         match k.trim() {
             "hold_ms" => s.hold_ms = v.parse().unwrap_or(500).clamp(100, 3000),
             "while_held" => s.while_held = v == "1",
+            // "low_battery_alert" is the older name of the same switch
+            "controller_alerts" | "low_battery_alert" => s.controller_alerts = v == "1",
+            "dark_mode" => s.dark_mode = v == "1",
             "popup" => s.popup = v == "1",
             "sounds" => s.sounds = v == "1",
             "volume" => s.volume = v.parse().unwrap_or(60).min(100),

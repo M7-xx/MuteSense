@@ -53,25 +53,50 @@ fn chime(notes: &[(f32, f32, f32)], gain: f32) -> Vec<u8> {
 /// Keyed by (kind, volume); volume moves in steps of 5, so this stays tiny.
 static CACHE: LazyLock<Mutex<HashMap<(u8, u8), &'static [u8]>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Some(true) = muted (falling notes), Some(false) = sound on (rising), None = nothing found.
-pub fn play(state: Option<bool>) {
+/// The chimes MuteSense plays.
+#[derive(Clone, Copy)]
+pub enum Chime {
+    /// two falling notes
+    Muted,
+    /// two rising notes
+    Unmuted,
+    /// one low note twice: no game found / nothing to mute
+    Missing,
+    /// three slow falling notes: controller battery low or out
+    LowBattery,
+    /// one soft low note: controller disconnected
+    Disconnected,
+}
+
+impl Chime {
+    /// Chime for a mute result: Some(true) muted, Some(false) unmuted, None nothing found.
+    pub fn for_mute(state: Option<bool>) -> Chime {
+        match state {
+            Some(true) => Chime::Muted,
+            Some(false) => Chime::Unmuted,
+            None => Chime::Missing,
+        }
+    }
+
+    fn notes(self) -> &'static [(f32, f32, f32)] {
+        match self {
+            Chime::Muted => &[(659.3, 0.0, 0.16), (493.9, 0.08, 0.22)],
+            Chime::Unmuted => &[(493.9, 0.0, 0.16), (659.3, 0.08, 0.22)],
+            Chime::Missing => &[(392.0, 0.0, 0.12), (392.0, 0.13, 0.12)],
+            Chime::LowBattery => &[(523.3, 0.0, 0.18), (440.0, 0.15, 0.18), (349.2, 0.30, 0.30)],
+            Chime::Disconnected => &[(329.6, 0.0, 0.34)],
+        }
+    }
+}
+
+pub fn play(chime_kind: Chime) {
     let volume = settings::get().volume;
     if volume == 0 {
         return;
     }
-    let kind = match state {
-        Some(true) => 0,
-        Some(false) => 1,
-        None => 2,
-    };
-    let wav: &'static [u8] = *CACHE.lock().unwrap().entry((kind, volume)).or_insert_with(|| {
+    let wav: &'static [u8] = *CACHE.lock().unwrap().entry((chime_kind as u8, volume)).or_insert_with(|| {
         let g = (volume as f32 / 100.0).powf(1.6); // feels linear to the ear
-        let notes: &[(f32, f32, f32)] = match kind {
-            0 => &[(659.3, 0.0, 0.16), (493.9, 0.08, 0.22)],
-            1 => &[(493.9, 0.0, 0.16), (659.3, 0.08, 0.22)],
-            _ => &[(392.0, 0.0, 0.12), (392.0, 0.13, 0.12)],
-        };
-        Box::leak(chime(notes, g).into_boxed_slice())
+        Box::leak(chime(chime_kind.notes(), g).into_boxed_slice())
     });
     unsafe {
         let _ = PlaySoundW(PCWSTR(wav.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);

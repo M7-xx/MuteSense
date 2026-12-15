@@ -6,12 +6,12 @@ use std::sync::atomic::Ordering;
 
 use windows::core::w;
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR};
-use windows::Win32::Graphics::Gdi::{ValidateRect, GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, UpdateWindow, ValidateRect, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::gfx::{scale, Surface};
-use crate::view::{self, Interact, BG};
+use crate::view::{self, Interact};
 use crate::{hwnd_of, HINST};
 
 const WIDTH: f32 = 420.0;
@@ -39,6 +39,41 @@ pub fn redraw() {
     }
 }
 
+pub fn apply_theme() {
+    let h = HWND_APP.load(Ordering::Relaxed);
+    if h == 0 {
+        return;
+    }
+    let hwnd = hwnd_of(h);
+    let dark = crate::settings::get().dark_mode;
+    unsafe {
+        let dark_val: i32 = if dark { 1 } else { 0 };
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_val as *const _ as *const _, 4);
+        let (cap, txt) = if dark {
+            (COLORREF(0x00181A1B), COLORREF(0x00EAEFF2)) // BGR of #1B1A18 and #F2EFEA
+        } else {
+            (COLORREF(0x00F1F4F6), COLORREF(0x001D2022)) // BGR of #F6F4F1 and #22201D
+        };
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &cap as *const _ as *const _, 4);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &cap as *const _ as *const _, 4);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &txt as *const _ as *const _, 4);
+    }
+}
+
+pub fn set_volume_timer(on: bool) {
+    let h = HWND_APP.load(Ordering::Relaxed);
+    if h == 0 {
+        return;
+    }
+    unsafe {
+        if on {
+            SetTimer(Some(hwnd_of(h)), view::VOL_TIMER, 250, None);
+        } else {
+            let _ = KillTimer(Some(hwnd_of(h)), view::VOL_TIMER);
+        }
+    }
+}
+
 pub fn close() {
     let h = HWND_APP.load(Ordering::Relaxed);
     if h != 0 {
@@ -59,6 +94,7 @@ pub fn open() {
             return;
         }
         view::refresh_games();
+        crate::startup::refresh(); // it may have been changed in Windows Settings
         let hinst = HINSTANCE(HINST.load(Ordering::Relaxed) as *mut _);
         let class = w!("MuteSenseWindow");
         static ONCE: std::sync::Once = std::sync::Once::new();
@@ -82,13 +118,7 @@ pub fn open() {
             return;
         };
         HWND_APP.store(hwnd.0 as isize, Ordering::Relaxed);
-
-        // Title bar in the same warm tone as the window (Windows 11).
-        let cap = COLORREF(0x00F1F4F6); // BGR of #F6F4F1
-        let txt = COLORREF(0x001D2022);
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &cap as *const _ as *const _, 4);
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &cap as *const _ as *const _, 4);
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &txt as *const _ as *const _, 4);
+        apply_theme();
 
         fit(hwnd, 760.0); // refined to the real content height after the first paint
         center(hwnd);
@@ -132,7 +162,7 @@ fn paint(hwnd: HWND) {
         a.fitted = true;
         let App { surface, ui, content_h, .. } = &mut *a;
         surface.draw(hwnd, false, |c, w, h| {
-            c.clear(BG);
+            c.clear(view::bg_color());
             ui.hits.clear();
             // keep scroll in range
             ui.scroll = ui.scroll.clamp(0.0, (*content_h - h).max(0.0));
@@ -143,19 +173,23 @@ fn paint(hwnd: HWND) {
             if max > 0.0 && !first {
                 let bar_h = (h * h / *content_h).max(24.0);
                 let bar_y = 4.0 + (h - 8.0 - bar_h) * (ui.scroll / max);
-                c.fill(crate::gfx::R::new(w - 6.0, bar_y, 3.0, bar_h), 1.5, crate::gfx::rgb(0xD5CFC7));
+                c.fill(crate::gfx::R::new(w - 6.0, bar_y, 3.0, bar_h), 1.5, view::scrollbar_color());
             }
             if first {
                 resize_to = Some(*content_h);
             }
         });
     });
+    unsafe {
+        let _ = ValidateRect(Some(hwnd), None);
+    }
     if let Some(h) = resize_to {
         fit(hwnd, h);
         center(hwnd);
-    }
-    unsafe {
-        let _ = ValidateRect(Some(hwnd), None);
+        view::redraw(hwnd);
+        unsafe {
+            let _ = UpdateWindow(hwnd);
+        }
     }
 }
 
@@ -188,12 +222,17 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             mm.ptMinTrackSize = POINT { x: (360.0 * s) as i32, y: (360.0 * s) as i32 };
             LRESULT(0)
         }
+        WM_TIMER if wp.0 == view::VOL_TIMER => {
+            view::on_volume_timer(hwnd);
+            LRESULT(0)
+        }
         WM_CLOSE => {
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
         }
         WM_DESTROY => {
             HWND_APP.store(0, Ordering::Relaxed);
+            view::hide_volume();
             A.with(|a| *a.borrow_mut() = App::default());
             LRESULT(0)
         }

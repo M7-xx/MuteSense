@@ -1,7 +1,8 @@
 name: Release
 
-# Raise `version` in Cargo.toml and push to main: GitHub builds MuteSense.exe and
-# publishes it as release v<version>. Pushes that don't change the version are skipped.
+# Raise `version` in Cargo.toml and push to main: GitHub builds MuteSense.exe (and
+# MuteSense.msix for the Microsoft Store) and publishes them as release v<version>.
+# Pushes that don't change the version are skipped.
 # Once the SignPath secrets below are set, the exe is code-signed before it's published.
 on:
   push:
@@ -31,6 +32,10 @@ jobs:
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           "tag=v$v" >> $env:GITHUB_OUTPUT
           if (git tag --list "v$v") { "new=false" >> $env:GITHUB_OUTPUT } else { "new=true" >> $env:GITHUB_OUTPUT }
+
+      - name: Test
+        if: steps.ver.outputs.new == 'true'
+        run: cargo test --locked
 
       - name: Build
         if: steps.ver.outputs.new == 'true'
@@ -68,6 +73,11 @@ jobs:
         shell: pwsh
         run: Copy-Item signed/MuteSense.exe dist/MuteSense.exe -Force
 
+      - name: Store package
+        if: steps.ver.outputs.new == 'true'
+        shell: pwsh
+        run: ./msix/pack.ps1 -Exe dist/MuteSense.exe -Out dist
+
       - name: Checksum
         if: steps.ver.outputs.new == 'true'
         shell: pwsh
@@ -83,6 +93,7 @@ jobs:
           files: |
             dist/MuteSense.exe
             dist/MuteSense.exe.sha256
+            dist/MuteSense.msix
           generate_release_notes: true
           body: |
             Download `MuteSense.exe` below and run it. No install needed.

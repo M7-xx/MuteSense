@@ -12,14 +12,14 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::gfx::{rgb, Align, Surface, R};
-use crate::view::speaker;
-use crate::{hwnd_of, Notice};
+use crate::view::{battery_badge, speaker};
+use crate::{hwnd_of, Battery, Notice, NoticeKind};
 
 const TIMER: usize = 7;
 const FADE_IN: f32 = 160.0;
 const HOLD: f32 = 1500.0;
 const FADE_OUT: f32 = 380.0;
-const W: f32 = 300.0;
+const W: f32 = 332.0;
 const H: f32 = 64.0;
 
 #[derive(Default)]
@@ -28,7 +28,8 @@ struct State {
     surface: Surface,
     title: String,
     sub: String,
-    muted: Option<bool>,
+    kind: Option<NoticeKind>,
+    battery: Option<Battery>,
     start: Option<Instant>,
 }
 
@@ -53,11 +54,15 @@ pub fn create(hinst: HINSTANCE) {
 }
 
 pub fn show(n: Notice) {
-    let (title, sub) = match n.muted {
-        Some(true) => ("Muted".to_string(), n.name),
-        Some(false) => ("Sound on".to_string(), n.name),
-        None if n.name.is_empty() => ("No game found".to_string(), "Turn on your game in MuteSense".to_string()),
-        None => ("Nothing to mute".to_string(), format!("{} isn't playing sound", n.name)),
+    let (title, sub) = match n.kind {
+        NoticeKind::Mute(Some(true)) => ("Muted".to_string(), n.name),
+        NoticeKind::Mute(Some(false)) => ("Sound on".to_string(), n.name),
+        NoticeKind::Mute(None) if n.name.is_empty() => ("No game found".to_string(), "Turn on your game in MuteSense".to_string()),
+        NoticeKind::Mute(None) => ("Nothing to mute".to_string(), format!("{} isn't playing sound", n.name)),
+        NoticeKind::BatteryLow(_) => ("Controller battery low".to_string(), "Plug it in soon".to_string()),
+        NoticeKind::BatteryOut => ("Controller battery ran out".to_string(), "Plug it in to charge".to_string()),
+        NoticeKind::Disconnected { usb: true } => ("Controller disconnected".to_string(), "The USB cable was unplugged".to_string()),
+        NoticeKind::Disconnected { usb: false } => ("Controller disconnected".to_string(), "Bluetooth: switched off or out of range".to_string()),
     };
     unsafe {
         let hmon = HMONITOR(n.monitor as *mut _);
@@ -74,7 +79,8 @@ pub fn show(n: Notice) {
             let mut p = p.borrow_mut();
             p.title = title;
             p.sub = sub;
-            p.muted = n.muted;
+            p.kind = Some(n.kind);
+            p.battery = n.battery;
             p.start = Some(Instant::now());
             hwnd_of(p.hwnd)
         });
@@ -88,13 +94,15 @@ pub fn show(n: Notice) {
 fn paint(hwnd: HWND) {
     P.with(|p| {
         let mut p = p.borrow_mut();
-        let State { surface, title, sub, muted, .. } = &mut *p;
+        let State { surface, title, sub, kind, battery, .. } = &mut *p;
         surface.draw(hwnd, true, |c, w, h| {
             c.clear(rgb(0x262421));
-            let (accent, state) = match muted {
-                Some(true) => (rgb(0xE8735E), Some(true)),
-                Some(false) => (rgb(0x6CC08E), Some(false)),
-                None => (rgb(0xE3B55B), None),
+            let (accent, state) = match *kind {
+                Some(NoticeKind::Mute(Some(true))) => (rgb(0xE8735E), Some(true)),
+                Some(NoticeKind::Mute(Some(false))) => (rgb(0x6CC08E), Some(false)),
+                Some(NoticeKind::BatteryLow(_)) | Some(NoticeKind::BatteryOut) => (rgb(0xE8735E), None),
+                Some(NoticeKind::Disconnected { .. }) => (rgb(0xA8A29A), None),
+                _ => (rgb(0xE3B55B), None),
             };
             // soft tinted circle with the speaker
             let cy = h / 2.0;
@@ -104,8 +112,12 @@ fn paint(hwnd: HWND) {
             } else {
                 c.text("!", R::new(16.0, cy - 12.0, 36.0, 24.0), 17.0, 700, accent, Align::Center);
             }
-            c.text(title, R::new(66.0, cy - 20.0, w - 80.0, 20.0), 14.0, 600, rgb(0xF4F2EF), Align::Left);
-            c.text(sub, R::new(66.0, cy, w - 80.0, 20.0), 12.5, 400, rgb(0xA8A29A), Align::Left);
+            let right_pad = match *battery {
+                Some(b) => battery_badge(c, w - 14.0, cy, b, false, true) + 24.0,
+                None => 14.0,
+            };
+            c.text(title, R::new(66.0, cy - 20.0, w - 66.0 - right_pad, 20.0), 14.0, 600, rgb(0xF4F2EF), Align::Left);
+            c.text(sub, R::new(66.0, cy, w - 66.0 - right_pad, 20.0), 12.5, 400, rgb(0xA8A29A), Align::Left);
         });
     });
     unsafe {

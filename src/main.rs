@@ -16,10 +16,11 @@ mod gfx;
 mod popup;
 mod settings;
 mod sound;
+mod startup;
 mod tray;
 mod view;
 
-use std::sync::atomic::{AtomicIsize, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU16, AtomicU32, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::thread;
 
@@ -28,7 +29,6 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -43,7 +43,24 @@ pub static MAIN: AtomicIsize = AtomicIsize::new(0);
 pub static HINST: AtomicIsize = AtomicIsize::new(0);
 /// 0 = no controller, 1 = USB, 2 = Bluetooth
 pub static CONN: AtomicU8 = AtomicU8::new(0);
+/// Packed controller battery: u16::MAX = unknown, low byte = 0..=100%, bit 8 = charging.
+pub static BATTERY: AtomicU16 = AtomicU16::new(u16::MAX);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Battery {
+    pub pct: u8,
+    pub charging: bool,
+}
+
+pub fn battery() -> Option<Battery> {
+    let v = BATTERY.load(Ordering::Relaxed);
+    if v == u16::MAX {
+        None
+    } else {
+        Some(Battery { pct: (v & 0xFF) as u8, charging: v & 0x0100 != 0 })
+    }
+}
 
 pub fn hwnd_of(v: isize) -> HWND {
     HWND(v as *mut _)
@@ -74,11 +91,23 @@ pub fn app_icon(size: i32) -> HICON {
 
 // ---------------------------------------------------------------- feedback
 
-pub struct Notice {
+#[derive(Clone, Copy)]
+pub enum NoticeKind {
     /// Some(true) muted, Some(false) unmuted, None = nothing found
-    pub muted: Option<bool>,
+    Mute(Option<bool>),
+    /// Controller battery dropped to critical level (percentage)
+    BatteryLow(u8),
+    /// The controller dropped on its last bit of battery
+    BatteryOut,
+    /// The cable was unplugged (`usb`), or Bluetooth was switched off or went out of range
+    Disconnected { usb: bool },
+}
+
+pub struct Notice {
+    pub kind: NoticeKind,
     pub name: String,
     pub monitor: isize,
+    pub battery: Option<Battery>,
 }
 
 static NOTICE: Mutex<Option<Notice>> = Mutex::new(None);
@@ -86,10 +115,16 @@ static NOTICE: Mutex<Option<Notice>> = Mutex::new(None);
 /// Popup and/or chime, depending on settings. Safe to call from any thread.
 pub fn notify(n: Notice) {
     let s = settings::get();
+    let is_controller_alert = !matches!(n.kind, NoticeKind::Mute(_));
     if s.sounds {
-        sound::play(n.muted);
+        sound::play(match n.kind {
+            NoticeKind::Mute(m) => sound::Chime::for_mute(m),
+            NoticeKind::BatteryLow(_) | NoticeKind::BatteryOut => sound::Chime::LowBattery,
+            NoticeKind::Disconnected { .. } => sound::Chime::Disconnected,
+        });
     }
-    if s.popup {
+    let show = if is_controller_alert { s.controller_alerts } else { s.popup };
+    if show {
         *NOTICE.lock().unwrap() = Some(n);
         post(WM_POPUP, 0);
     }
@@ -100,10 +135,12 @@ pub fn preview(hwnd: HWND) {
     let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize };
     let s = settings::get();
     if s.sounds {
-        sound::play(Some(true));
+        sound::play(sound::Chime::Muted);
     }
+    // the real battery when a controller is connected, a sample one otherwise
+    let battery = battery().or(Some(Battery { pct: 75, charging: false }));
     // always show the popup here, even if it's turned off, so you can see it
-    *NOTICE.lock().unwrap() = Some(Notice { muted: Some(true), name: "Preview".into(), monitor });
+    *NOTICE.lock().unwrap() = Some(Notice { kind: NoticeKind::Mute(Some(true)), name: "Preview".into(), monitor, battery });
     post(WM_POPUP, 0);
 }
 
@@ -113,47 +150,6 @@ pub fn quit() {
     tray::hide_panel();
     app::close();
     post(WM_CLOSE, 0);
-}
-
-// ---------------------------------------------------------------- start with Windows
-
-const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-
-pub fn autostart_enabled() -> bool {
-    unsafe {
-        let mut size = 0u32;
-        RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("MuteSense"), RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok()
-    }
-}
-
-pub fn set_autostart(on: bool) {
-    unsafe {
-        let mut key = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, None, KEY_SET_VALUE, &mut key).is_err() {
-            return;
-        }
-        if on {
-            let exe = std::env::current_exe().unwrap_or_default();
-            let cmd = wide(&format!("\"{}\" --tray", exe.display()));
-            let bytes = std::slice::from_raw_parts(cmd.as_ptr() as *const u8, cmd.len() * 2);
-            let _ = RegSetValueExW(key, w!("MuteSense"), None, REG_SZ, Some(bytes));
-        } else {
-            let _ = RegDeleteValueW(key, w!("MuteSense"));
-        }
-        let _ = RegCloseKey(key);
-    }
-}
-
-/// Older builds (PadMute, HushPad) may have left a startup entry behind.
-fn remove_old_autostart() {
-    unsafe {
-        let mut key = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, None, KEY_SET_VALUE, &mut key).is_ok() {
-            let _ = RegDeleteValueW(key, w!("PadMute"));
-            let _ = RegDeleteValueW(key, w!("HushPad"));
-            let _ = RegCloseKey(key);
-        }
-    }
 }
 
 // ---------------------------------------------------------------- main window (hidden)
@@ -218,7 +214,12 @@ fn main() {
 
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let first_run = settings::load();
-        remove_old_autostart();
+        startup::remove_old_entries();
+        if first_run {
+            startup::enable_on_first_run(); // also reads the new state
+        } else {
+            startup::refresh();
+        }
 
         let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
         HINST.store(hinst.0 as isize, Ordering::Relaxed);

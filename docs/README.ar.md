@@ -20,8 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/M7-xx/MuteSense/releases/latest/download/MuteSense.exe"><img src="https://img.shields.io/badge/Download-Windows%2010%20%7C%2011-DE6650?style=for-the-badge&logo=windows&logoColor=white" alt="تنزيل لويندوز"></a>
-  <img src="https://img.shields.io/badge/license-MIT-5B5650?style=for-the-badge" alt="الرخصة: MIT">
+  <a href="https://apps.microsoft.com/detail/9NFJLLJC59N5"><img src="https://img.shields.io/badge/Microsoft%20Store-Get%20it-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="احصل عليه من متجر مايكروسوفت"></a>
   <img src="https://img.shields.io/badge/made%20with-AI-857F78?style=for-the-badge" alt="صُنع بالذكاء الاصطناعي">
 </p>
 
@@ -61,12 +60,13 @@
 
 ## التنزيل
 
-1. نزّل **[MuteSense.exe](https://github.com/M7-xx/MuteSense/releases/latest/download/MuteSense.exe)** (دائمًا أحدث إصدار)، أو اختر إصدارًا من [صفحة الإصدارات](https://github.com/M7-xx/MuteSense/releases).
-2. شغّله، فلا يوجد شيء لتثبيته. ستفتح النافذة، وتظهر الأيقونة بجوار الساعة (ابحث في الأيقونات المخفية ^ واسحبها إلى شريط المهام لتبقى في متناولك).
+1. احصل على MuteSense من **[متجر مايكروسوفت](https://apps.microsoft.com/detail/9NFJLLJC59N5)**، وهي الطريقة الأسهل: بلا تحذيرات، ويظهر في قائمة ابدأ، ويحدّث نفسه.<br>
+   أو نزّل **[MuteSense.exe](https://github.com/M7-xx/MuteSense/releases/latest/download/MuteSense.exe)** (دائمًا أحدث إصدار، ولا يحتاج إلى تثبيت)، أو اختر إصدارًا من [صفحة الإصدارات](https://github.com/M7-xx/MuteSense/releases).
+2. افتحه. ستفتح النافذة، وتظهر الأيقونة بجوار الساعة (ابحث في الأيقونات المخفية ^ واسحبها إلى شريط المهام لتبقى في متناولك).
 3. شغّل لعبتك، واضغط **Refresh** تحت **Games**، ثم فعّل لعبتك. PS Remote Play مفعّل مسبقًا.
 4. اضغط مطولًا على زر الكتم داخل اللعبة.
 
-قد يحذّرك ويندوز من ناشر غير معروف لأن الملف غير موقّع: اختر **More info** ثم **Run anyway**.
+مع ملف exe قد يحذّرك ويندوز من ناشر غير معروف لأنه غير موقّع: اختر **More info** ثم **Run anyway**.
 بعدها يبدأ MuteSense مع ويندوز بهدوء في شريط المهام. أوقف **Start with Windows** من النافذة إن فضّلت تشغيله بنفسك.
 
 **المتطلبات:** ويندوز 10 أو 11 (64 بت)، ويد DualSense أو DualSense Edge عبر USB أو بلوتوث.
@@ -111,7 +111,7 @@
 
 **لماذا يحذّر ويندوز من ناشر غير معروف؟**
 
-الملف غير موقّع بشهادة توقيع كود، فلا يتعرف عليه SmartScreen. اختر **More info** ثم **Run anyway**. يمكنك مطابقة الملف مع بصمة SHA-256 في صفحة الإصدار (راجع [SECURITY.md](../SECURITY.md)).
+الملف غير موقّع بشهادة توقيع كود، فلا يتعرف عليه SmartScreen. اختر **More info** ثم **Run anyway**، أو احصل على MuteSense من [متجر مايكروسوفت](https://apps.microsoft.com/detail/9NFJLLJC59N5) بدلًا منه، فلا يظهر أي تحذير. يمكنك مطابقة الملف مع بصمة SHA-256 في صفحة الإصدار (راجع [SECURITY.md](../SECURITY.md)).
 
 **لا يحدث شيء عندما أضغط مطولًا على الزر.**
 

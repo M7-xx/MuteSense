@@ -18,8 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/M7-xx/MuteSense/releases/latest/download/MuteSense.exe"><img src="https://img.shields.io/badge/Download-Windows%2010%20%7C%2011-DE6650?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
-  <img src="https://img.shields.io/badge/license-MIT-5B5650?style=for-the-badge" alt="License: MIT">
+  <a href="https://apps.microsoft.com/detail/9NFJLLJC59N5"><img src="https://img.shields.io/badge/Microsoft%20Store-Get%20it-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Get it from the Microsoft Store"></a>
   <img src="https://img.shields.io/badge/made%20with-AI-857F78?style=for-the-badge" alt="Made with AI">
 </p>
 
@@ -59,12 +58,13 @@
 
 ## Download
 
-1. Download **[MuteSense.exe](https://github.com/M7-xx/MuteSense/releases/latest/download/MuteSense.exe)** (always the latest version), or pick a version on the [releases page](https://github.com/M7-xx/MuteSense/releases).
-2. Run it. There's nothing to install. The window opens, and the icon appears next to the clock (look in the hidden icons, ^, and drag it onto the taskbar to keep it handy).
+1. Get MuteSense from the **[Microsoft Store](https://apps.microsoft.com/detail/9NFJLLJC59N5)**. That's the easiest way: no warnings, it's in the Start menu, and it updates itself.<br>
+   Or download **[MuteSense.exe](https://github.com/M7-xx/MuteSense/releases/latest/download/MuteSense.exe)** (always the latest version, nothing to install), or pick a version on the [releases page](https://github.com/M7-xx/MuteSense/releases).
+2. Open it. The window opens, and the icon appears next to the clock (look in the hidden icons, ^, and drag it onto the taskbar to keep it handy).
 3. Start your game, press **Refresh** under **Games**, and switch your game on. PS Remote Play is on already.
 4. Hold the mute button in game.
 
-Windows may warn about an unknown publisher, because the exe isn't signed: choose **More info**, then **Run anyway**.
+With the exe, Windows may warn about an unknown publisher, because it isn't signed: choose **More info**, then **Run anyway**.
 From then on MuteSense starts with Windows, quietly in the tray. Switch off **Start with Windows** in the window if you'd rather start it yourself.
 
 **Needs:** Windows 10 or 11, 64-bit, and a DualSense or DualSense Edge over USB or Bluetooth.
@@ -109,7 +109,7 @@ From then on MuteSense starts with Windows, quietly in the tray. Switch off **St
 
 **Why does Windows warn about an unknown publisher?**
 
-The exe isn't signed with a code-signing certificate, so SmartScreen doesn't recognise it. Choose **More info**, then **Run anyway**. You can check your download against the SHA-256 on its release page (see [SECURITY.md](SECURITY.md)).
+The exe isn't signed with a code-signing certificate, so SmartScreen doesn't recognise it. Choose **More info**, then **Run anyway**, or get MuteSense from the [Microsoft Store](https://apps.microsoft.com/detail/9NFJLLJC59N5) instead, which shows no warning. You can check your download against the SHA-256 on its release page (see [SECURITY.md](SECURITY.md)).
 
 **Nothing happens when I hold the button.**
 

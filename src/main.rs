@@ -29,7 +29,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::{CreateMutexW, OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -37,6 +37,8 @@ pub const WM_TRAY: u32 = WM_APP + 1;
 pub const WM_STATUS: u32 = WM_APP + 2;
 pub const WM_POPUP: u32 = WM_APP + 3;
 pub const WM_OPEN_UI: u32 = WM_APP + 4;
+/// Another copy of MuteSense (a newer download) is taking over: quit.
+pub const WM_TAKEOVER: u32 = WM_APP + 5;
 
 /// Hidden main window (owns the tray icon, receives messages from other threads).
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);
@@ -188,6 +190,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             app::open();
             LRESULT(0)
         }
+        WM_TAKEOVER => {
+            quit();
+            LRESULT(0)
+        }
         WM_CLOSE => {
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
@@ -205,14 +211,38 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     }
 }
 
+/// Another MuteSense is running. Opens its window and returns false, or, when this is
+/// a different exe started by hand, closes the other one and returns true to carry on.
+/// (Start with Windows never takes over, so the Store version and an exe can't fight at sign-in.)
+unsafe fn take_over() -> bool {
+    let Ok(h) = FindWindowW(w!("MuteSenseMain"), None) else { return false };
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(h, Some(&mut pid));
+    let other = audio::exe_info(pid).map(|(_, path)| path.to_lowercase());
+    let this = std::env::current_exe().ok().map(|p| p.to_string_lossy().to_lowercase());
+    let by_hand = !std::env::args().any(|a| a == "--tray");
+    if !by_hand || other.is_none() || other == this {
+        let _ = PostMessageW(Some(h), WM_OPEN_UI, WPARAM(0), LPARAM(0));
+        return false;
+    }
+    let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else { return false };
+    let _ = PostMessageW(Some(h), WM_TAKEOVER, WPARAM(0), LPARAM(0));
+    let mut gone = WaitForSingleObject(process, 1000) == WAIT_OBJECT_0;
+    if !gone {
+        // versions before this one don't know WM_TAKEOVER, but they all close on WM_CLOSE
+        let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+        gone = WaitForSingleObject(process, 2000) == WAIT_OBJECT_0;
+    }
+    let _ = CloseHandle(process);
+    gone
+}
+
 fn main() {
     unsafe {
-        // One instance only. Starting it again just opens the window.
+        // One instance only. Starting it again just opens the window, unless it's a
+        // different copy of the exe (a newer download): then that one takes over.
         let _mutex = CreateMutexW(None, true, w!("Local\\MuteSense.SingleInstance"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(h) = FindWindowW(w!("MuteSenseMain"), None) {
-                let _ = PostMessageW(Some(h), WM_OPEN_UI, WPARAM(0), LPARAM(0));
-            }
+        if GetLastError() == ERROR_ALREADY_EXISTS && !take_over() {
             return;
         }
 

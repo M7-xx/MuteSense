@@ -64,9 +64,40 @@ fn with_task(f: impl FnOnce(&StartupTask) -> windows::core::Result<StartupTaskSt
 }
 
 /// Re-reads the Store task (the user may have changed it in Windows Settings).
+/// For the plain exe: if Start with Windows points at another copy (an older download
+/// somewhere else), it's moved to this one, so the newest copy is what starts.
 pub fn refresh() {
     if packaged() {
         with_task(|t| t.State());
+    } else if enabled() && registry_command().as_deref() != Some(run_command().as_str()) {
+        set_registry(true);
+    }
+}
+
+/// What the Run entry should hold for this exe.
+fn run_command() -> String {
+    let exe = std::env::current_exe().unwrap_or_default();
+    format!("\"{}\" --tray", exe.display())
+}
+
+/// What the Run entry holds now.
+fn registry_command() -> Option<String> {
+    unsafe {
+        let mut buf = [0u16; 1024];
+        let mut size = (buf.len() * 2) as u32;
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            w!("MuteSense"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut size),
+        )
+        .ok()
+        .ok()?;
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..len]))
     }
 }
 
@@ -128,8 +159,7 @@ fn set_registry(on: bool) {
             return;
         }
         if on {
-            let exe = std::env::current_exe().unwrap_or_default();
-            let cmd = wide(&format!("\"{}\" --tray", exe.display()));
+            let cmd = wide(&run_command());
             let bytes = std::slice::from_raw_parts(cmd.as_ptr() as *const u8, cmd.len() * 2);
             let _ = RegSetValueExW(key, w!("MuteSense"), None, REG_SZ, Some(bytes));
         } else {

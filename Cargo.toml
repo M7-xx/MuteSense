@@ -1,6 +1,6 @@
 [package]
 name = "mutesense"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2021"
 description = "Hold the DualSense mute button to mute the game you're playing on Windows"
 authors = ["M7-xx"]

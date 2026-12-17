@@ -20,8 +20,8 @@ Only the latest release gets security fixes. Download it from [the releases page
 
 ## Getting MuteSense safely
 
-- Download MuteSense only from [the releases page](https://github.com/M7-xx/MuteSense/releases).
-- Every release is built in the open by GitHub Actions from the source in this repository, and lists the SHA-256 of the exe in `MuteSense.exe.sha256`. To check a download, run this in PowerShell and compare the result:
+- Get MuteSense only from the [Microsoft Store](https://apps.microsoft.com/detail/9NFJLLJC59N5) or [the releases page](https://github.com/M7-xx/MuteSense/releases).
+- Every release is built in the open by GitHub Actions from the source in this repository, and lists the SHA-256 of the exe in its release notes. To check a download, run this in PowerShell and compare the result:
 
   ```powershell
   Get-FileHash .\MuteSense.exe

@@ -172,7 +172,7 @@ msix/             the Microsoft Store package: manifest, tiles, and pack.ps1 to 
 docs/             Arabic README and images
 ```
 
-**To release a new version**, raise `version` in `Cargo.toml`, build once (`cargo build`, which updates `Cargo.lock` to match), and push both to `main`. GitHub Actions runs the tests, builds `MuteSense.exe` and `MuteSense.msix` (the Microsoft Store package), and publishes them as release `v<version>`, with the exe's SHA-256, on the Releases page.
+**To release a new version**, raise `version` in `Cargo.toml`, build once (`cargo build`, which updates `Cargo.lock` to match), add a section for it to [`CHANGELOG.md`](CHANGELOG.md), and push to `main`. GitHub Actions runs the tests and publishes `MuteSense.exe` as release `v<version>`, with that section and the exe's SHA-256 as the notes. `MuteSense.msix`, the Microsoft Store package, is attached to the workflow run.
 
 </details>
 

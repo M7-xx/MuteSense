@@ -1,7 +1,8 @@
 name: Release
 
-# Raise `version` in Cargo.toml and push to main: GitHub builds MuteSense.exe (and
-# MuteSense.msix for the Microsoft Store) and publishes them as release v<version>.
+# Raise `version` in Cargo.toml, add its section to CHANGELOG.md, and push to main:
+# GitHub publishes MuteSense.exe as release v<version>, with that section as the notes.
+# MuteSense.msix (for the Microsoft Store) is attached to the workflow run, not the release.
 # Pushes that don't change the version are skipped.
 on:
   push:
@@ -24,6 +25,7 @@ jobs:
         shell: pwsh
         run: |
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
           "tag=v$v" >> $env:GITHUB_OUTPUT
           if (git tag --list "v$v") { "new=false" >> $env:GITHUB_OUTPUT } else { "new=true" >> $env:GITHUB_OUTPUT }
 
@@ -47,10 +49,30 @@ jobs:
         shell: pwsh
         run: ./msix/pack.ps1 -Exe dist/MuteSense.exe -Out dist
 
-      - name: Checksum
+      - name: Keep the Store package
+        if: steps.ver.outputs.new == 'true'
+        uses: actions/upload-artifact@v5
+        with:
+          name: MuteSense-msix-${{ steps.ver.outputs.tag }}
+          path: dist/MuteSense.msix
+
+      - name: Release notes
         if: steps.ver.outputs.new == 'true'
         shell: pwsh
-        run: (Get-FileHash dist/MuteSense.exe -Algorithm SHA256).Hash | Out-File -Encoding ascii dist/MuteSense.exe.sha256
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $section = (Get-Content CHANGELOG.md -Raw) -split '(?m)^## ' |
+              Where-Object { $_ -match "^$([regex]::Escape($v))\s" } | Select-Object -First 1
+          if (-not $section) { throw "CHANGELOG.md has no '## $v' section" }
+          $changes = ($section -split "`n", 2)[1].Trim()
+          $hash = (Get-FileHash dist/MuteSense.exe -Algorithm SHA256).Hash
+          @(
+              $changes
+              ''
+              '**Get it:** from the [Microsoft Store](https://apps.microsoft.com/detail/9NFJLLJC59N5) (updates itself), or download `MuteSense.exe` below and run it. No install needed.'
+              ''
+              "SHA-256 of ``MuteSense.exe``: ``$hash``"
+          ) -join "`n" | Out-File -Encoding utf8 dist/notes.md
 
       - name: Publish release
         if: steps.ver.outputs.new == 'true'
@@ -59,13 +81,6 @@ jobs:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: MuteSense ${{ steps.ver.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          files: |
-            dist/MuteSense.exe
-            dist/MuteSense.exe.sha256
-            dist/MuteSense.msix
-          generate_release_notes: true
-          body: |
-            Download `MuteSense.exe` below and run it. No install needed.
-            Check the download: compare its SHA-256 with `MuteSense.exe.sha256`.
-            `MuteSense.msix` is the Microsoft Store package.
+          files: dist/MuteSense.exe
+          body_path: dist/notes.md
 

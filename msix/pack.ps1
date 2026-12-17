@@ -27,6 +27,21 @@ Copy-Item "msix\Assets\*.png" (Join-Path $layout "Assets")
 (Get-Content "msix\AppxManifest.xml" -Raw).Replace("@VERSION@", $version) |
     Set-Content (Join-Path $layout "AppxManifest.xml") -Encoding utf8
 
+# The Windows SDK tools (makepri, makeappx)
+$sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending | Select-Object -First 1
+if (-not $sdk) { throw "makeappx.exe not found: install the Windows SDK." }
+$makepri = Join-Path $sdk.DirectoryName "makepri.exe"
+
+# resources.pri lets Windows pick the icon size it needs (targetsize-16 ... 256). The
+# "unplated" icons are drawn as they are on the taskbar, without an accent-colour square behind.
+$priconfig = Join-Path $Out "priconfig.xml"
+& $makepri createconfig /cf $priconfig /dq en-US /pv 10.0.0 /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "makepri createconfig failed" }
+& $makepri new /pr $layout /cf $priconfig /mn (Join-Path $layout "AppxManifest.xml") /of (Join-Path $layout "resources.pri") /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "makepri new failed" }
+Remove-Item $priconfig
+
 if ($Register) {
     Add-AppxPackage -Register (Resolve-Path (Join-Path $layout "AppxManifest.xml"))
     Write-Host "Installed MuteSense $version for testing. Find it in the Start menu."
@@ -34,9 +49,6 @@ if ($Register) {
     return
 }
 
-$makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue |
-    Sort-Object FullName -Descending | Select-Object -First 1
-if (-not $makeappx) { throw "makeappx.exe not found: install the Windows SDK." }
-& $makeappx.FullName pack /d $layout /p (Join-Path $Out "MuteSense.msix") /o
+& $sdk.FullName pack /d $layout /p (Join-Path $Out "MuteSense.msix") /o
 if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
 Write-Host "Made $Out\MuteSense.msix (version $version)"

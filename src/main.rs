@@ -12,6 +12,7 @@
 mod app;
 mod audio;
 mod controller;
+mod estimate;
 mod gfx;
 mod popup;
 mod settings;
@@ -105,6 +106,8 @@ pub enum NoticeKind {
     Disconnected { usb: bool },
     /// The controller connected over USB (`usb`) or Bluetooth
     Connected { usb: bool },
+    /// A tap of the mute button: battery level and time left / time to full
+    BatteryInfo(estimate::Estimate),
 }
 
 pub struct Notice {
@@ -119,16 +122,21 @@ static NOTICE: Mutex<Option<Notice>> = Mutex::new(None);
 /// Popup and/or chime, depending on settings. Safe to call from any thread.
 pub fn notify(n: Notice) {
     let s = settings::get();
-    let is_controller_alert = !matches!(n.kind, NoticeKind::Mute(_));
-    if s.sounds {
-        sound::play(match n.kind {
-            NoticeKind::Mute(m) => sound::Chime::for_mute(m),
-            NoticeKind::BatteryLow(_) | NoticeKind::BatteryOut => sound::Chime::LowBattery,
-            NoticeKind::Disconnected { .. } => sound::Chime::Disconnected,
-            NoticeKind::Connected { .. } => sound::Chime::Connected,
-        });
+    let chime = match n.kind {
+        NoticeKind::Mute(m) => Some(sound::Chime::for_mute(m)),
+        NoticeKind::BatteryLow(_) | NoticeKind::BatteryOut => Some(sound::Chime::LowBattery),
+        NoticeKind::Disconnected { .. } => Some(sound::Chime::Disconnected),
+        NoticeKind::Connected { .. } => Some(sound::Chime::Connected),
+        NoticeKind::BatteryInfo(_) => None, // you asked for it: no sound needed
+    };
+    if let (true, Some(c)) = (s.sounds, chime) {
+        sound::play(c);
     }
-    let show = if is_controller_alert { s.controller_alerts } else { s.popup };
+    let show = match n.kind {
+        NoticeKind::Mute(_) => s.popup,
+        NoticeKind::BatteryInfo(_) => true, // the tap's whole point is the popup
+        _ => s.controller_alerts,
+    };
     if show {
         *NOTICE.lock().unwrap() = Some(n);
         post(WM_POPUP, 0);

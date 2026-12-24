@@ -36,9 +36,9 @@
 - **Mutes only the game.** You pick which apps count as games. Nothing else is ever touched, and it's never system-wide mute.
 - **Knows which game you mean.** The game in front, or, if you clicked over to your other monitor, the game you were playing last.
 - **You always know.** The mute button lights up while your game is muted, and a quiet popup in the top-right corner of the game's screen says *Muted* or *Sound on*, with a soft chime you can turn down or off. It never steals focus, and clicks pass right through it.
-- **Battery at a glance.** A small battery in the corner of the window, the tray panel and every popup, red, amber or green, with a bolt while it charges.
+- **Battery at a glance.** A small battery in the corner of the window, the tray panel and every popup, red, amber or green, with a bolt while it charges. Tap the mute button to see how long it will last.
 - **Alerts that don't nag.** A popup when the controller connects or disconnects, one when the battery is almost out, and one if it runs out. Each shows once, and you can switch them all off.
-- **Doesn't get in the way.** A quick tap of the button still does whatever the game or Remote Play does with it. Only a hold counts.
+- **Doesn't get in the way.** A quick tap of the button still does whatever the game or Remote Play does with it. Only a hold mutes.
 - **Lives in the tray.** Click the icon for a small panel with the quick switches and your games. The full window is there when you want it.
 - **Light or dark.** Pick the look that matches your setup, from the window or one click in the tray panel.
 - **Light and private.** One small exe, no installer, no account, no network at all. It sleeps until the controller sends input.
@@ -82,6 +82,7 @@ From then on MuteSense starts with Windows, quietly in the tray. Switch off **St
 - **Popup:** a small dark card on the game's screen, with a coral speaker for *Muted*, a green one for *Sound on*, and a note when there's nothing to mute. The controller's battery sits on the right. Fades in, stays a moment, and fades out, about two seconds in all.
 - **Chime:** two soft notes, falling for mute and rising for unmute, made by the app itself (no sound files). Click the *Sound* row to show its volume slider, from 0 to 100%.
 - **Battery:** read from the controller itself, over USB or Bluetooth. Red at 20% and below, amber up to 45%, green above, with a lightning bolt while it charges. Shown in the window, the tray panel and on the popup.
+- **Battery time:** tap the mute button for a popup like *Battery 60% · About 2½ h left*, or *Charging · 40% · Full in about 1½ h*. MuteSense times how long each 10% takes on your controller, while you play and while it charges, so the estimate gets better as you use it. Until then it starts from typical DualSense times: about 5 hours on a full battery and about 3 hours to charge.
 - **Controller alerts:** one switch for four popups, each with its own quiet sound:
   - *Battery low*, once, when it reaches its 15% step. It won't repeat until it has charged back to 25%.
   - *Battery ran out*, when a Bluetooth controller drops on its last 5%.

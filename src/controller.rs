@@ -12,6 +12,7 @@ use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST}
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use crate::estimate::{Power, Tracker};
 use crate::{audio, settings, Battery, Notice, NoticeKind, BATTERY, CONN, WM_STATUS};
 
 const SONY: u16 = 0x054C;
@@ -30,22 +31,31 @@ fn mute_pressed(buf: &[u8], n: usize) -> Option<bool> {
     }
 }
 
-/// Battery percentage and charging flag from DualSense `status[0]` byte
+/// Battery level (0–10) and state from the DualSense `status[0]` byte
 /// (USB report 0x01 byte 53, Bluetooth full report 0x31 byte 54).
-fn parse_battery(buf: &[u8], n: usize) -> Option<(u8, bool)> {
+fn power_status(buf: &[u8], n: usize) -> Option<(u8, Power)> {
     let status = match buf[0] {
         0x01 if n >= 54 => buf[53],
         0x31 if n >= 55 => buf[54],
         _ => return None,
     };
-    let level = status & 0x0F;
-    let state = status >> 4;
-    match state {
-        0x0 => Some(((level * 10 + 5).min(100), false)), // discharging
-        0x1 => Some(((level * 10 + 5).min(100), true)),  // charging
-        0x2 => Some((100, false)),                       // full
-        _ => None,
-    }
+    let power = match status >> 4 {
+        0x0 => Power::Draining,
+        0x1 => Power::Charging,
+        0x2 => Power::Full,
+        _ => return None,
+    };
+    Some(((status & 0x0F).min(10), power))
+}
+
+/// Battery percentage and charging flag.
+fn parse_battery(buf: &[u8], n: usize) -> Option<(u8, bool)> {
+    let (level, power) = power_status(buf, n)?;
+    Some(match power {
+        Power::Draining => ((level * 10 + 5).min(100), false),
+        Power::Charging => ((level * 10 + 5).min(100), true),
+        Power::Full => (100, false),
+    })
 }
 
 fn set_conn(v: u8) {
@@ -139,6 +149,8 @@ pub fn run() {
         // (and sometimes Steam) toggles it on every press as its own mic mute. Checked twice,
         // shortly after and a bit later, in case Steam's change arrives late.
         let mut light_check: Option<(Instant, u8)> = None;
+        // times each 10% battery step, for the estimate a tap of mute shows
+        let mut tracker = Tracker::default();
 
         loop {
             let n = match dev.read_timeout(&mut buf, 250) {
@@ -174,6 +186,7 @@ pub fn run() {
                 alive_at = Instant::now();
                 connect_due = Some(alive_at);
                 last_bat = None;
+                tracker = Tracker::default();
                 down_since = None;
                 set_conn(if usb { 1 } else { 2 });
                 if was_alive {
@@ -181,6 +194,13 @@ pub fn run() {
                 }
                 was_alive = true;
                 light.sync(&dev);
+            }
+            if let Some((level, power)) = power_status(&buf, n) {
+                if let Some((power, step)) = tracker.observe(level, power, Instant::now()) {
+                    settings::update(|s| {
+                        s.rates.learn(power, step);
+                    });
+                }
             }
             if let Some(bat) = parse_battery(&buf, n) {
                 last_bat = Some(bat);
@@ -223,9 +243,15 @@ pub fn run() {
                         None => announce("", None),
                     }
                 }
-                (false, Some(_)) => {
+                (false, Some(t)) => {
                     down_since = None;
                     light_check = Some((Instant::now(), 0));
+                    // a short tap (not a hold): show the battery and how long it will last
+                    if !fired && t.elapsed() >= Duration::from_millis(30) {
+                        if let Some(e) = last_bat.and_then(|(pct, _)| tracker.estimate(pct, &settings::get().rates, Instant::now())) {
+                            announce_battery(NoticeKind::BatteryInfo(e), None);
+                        }
+                    }
                     if let Some(exe) = held_target.take() {
                         let result = audio::apply(&exe, Some(false));
                         announce(&exe, result);

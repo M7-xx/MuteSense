@@ -12,7 +12,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::gfx::{rgb, Align, Surface, R};
-use crate::view::{battery_badge, speaker};
+use crate::view::{battery_badge, battery_color, battery_icon, speaker};
 use crate::{hwnd_of, Battery, Notice, NoticeKind};
 
 const TIMER: usize = 7;
@@ -65,7 +65,10 @@ pub fn show(n: Notice) {
         NoticeKind::Disconnected { usb: false } => ("Controller disconnected".to_string(), "Bluetooth: switched off or out of range".to_string()),
         NoticeKind::Connected { usb: true } => ("Controller connected".to_string(), "With the USB cable".to_string()),
         NoticeKind::Connected { usb: false } => ("Controller connected".to_string(), "Over Bluetooth".to_string()),
+        NoticeKind::BatteryInfo(e) => crate::estimate::describe(&e),
     };
+    // the battery popup shows the battery in its icon, so no second one on the right
+    let battery = if matches!(n.kind, NoticeKind::BatteryInfo(_)) { None } else { n.battery };
     unsafe {
         let hmon = HMONITOR(n.monitor as *mut _);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -82,7 +85,7 @@ pub fn show(n: Notice) {
             p.title = title;
             p.sub = sub;
             p.kind = Some(n.kind);
-            p.battery = n.battery;
+            p.battery = battery;
             p.start = Some(Instant::now());
             hwnd_of(p.hwnd)
         });
@@ -105,6 +108,7 @@ fn paint(hwnd: HWND) {
                 Some(NoticeKind::BatteryLow(_)) | Some(NoticeKind::BatteryOut) => (rgb(0xE8735E), None),
                 Some(NoticeKind::Disconnected { .. }) => (rgb(0xA8A29A), None),
                 Some(NoticeKind::Connected { .. }) => (rgb(0x6CC08E), None),
+                Some(NoticeKind::BatteryInfo(e)) => (battery_color(e.pct, true), None),
                 _ => (rgb(0xE3B55B), None),
             };
             // soft tinted circle with the speaker
@@ -112,6 +116,8 @@ fn paint(hwnd: HWND) {
             c.circle(34.0, cy, 18.0, accent.alpha(0.16));
             if state.is_some() {
                 speaker(c, 36.0, cy, 22.0, rgb(0xF4F2EF), state, accent);
+            } else if let Some(NoticeKind::BatteryInfo(e)) = *kind {
+                battery_icon(c, 24.0, cy - 5.5, 18.0, 11.0, e.pct, true);
             } else if matches!(kind, Some(NoticeKind::Connected { .. })) {
                 c.text("\u{2713}", R::new(16.0, cy - 12.0, 36.0, 24.0), 17.0, 700, accent, Align::Center);
             } else {

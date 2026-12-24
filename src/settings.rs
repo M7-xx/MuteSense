@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use crate::estimate::{self, Rates};
+
 #[derive(Clone)]
 pub struct Settings {
     pub hold_ms: u32,
@@ -16,6 +18,8 @@ pub struct Settings {
     pub volume: u8,
     /// lower-case exe names MuteSense is allowed to mute
     pub games: Vec<String>,
+    /// how long this controller takes per 10% of battery, learned over time
+    pub rates: Rates,
 }
 
 static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
@@ -27,6 +31,12 @@ static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
     sounds: true,
     volume: 30,
     games: Vec::new(),
+    rates: Rates {
+        drain: estimate::DEFAULT_DRAIN_MIN,
+        drain_n: 0,
+        charge: estimate::DEFAULT_CHARGE_MIN,
+        charge_n: 0,
+    },
 });
 
 fn dir() -> PathBuf {
@@ -62,6 +72,11 @@ fn save(s: &Settings) {
         "hold_ms={}\r\nwhile_held={}\r\ncontroller_alerts={}\r\ndark_mode={}\r\npopup={}\r\nsounds={}\r\nvolume={}\r\n",
         s.hold_ms, s.while_held as u8, s.controller_alerts as u8, s.dark_mode as u8, s.popup as u8, s.sounds as u8, s.volume
     );
+    let r = &s.rates;
+    out.push_str(&format!(
+        "battery_drain_min={:.1}\r\nbattery_drain_steps={}\r\nbattery_charge_min={:.1}\r\nbattery_charge_steps={}\r\n",
+        r.drain, r.drain_n, r.charge, r.charge_n
+    ));
     for g in &s.games {
         out.push_str(&format!("game={g}\r\n"));
     }
@@ -96,6 +111,10 @@ pub fn load() -> bool {
             "sounds" => s.sounds = v == "1",
             "volume" => s.volume = v.parse().unwrap_or(30).min(100),
             "game" if !v.is_empty() => s.games.push(v.to_ascii_lowercase()),
+            "battery_drain_min" => s.rates.drain = v.parse().unwrap_or(estimate::DEFAULT_DRAIN_MIN).clamp(5.0, 120.0),
+            "battery_drain_steps" => s.rates.drain_n = v.parse().unwrap_or(0),
+            "battery_charge_min" => s.rates.charge = v.parse().unwrap_or(estimate::DEFAULT_CHARGE_MIN).clamp(3.0, 60.0),
+            "battery_charge_steps" => s.rates.charge_n = v.parse().unwrap_or(0),
             _ => {}
         }
     }
